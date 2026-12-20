@@ -1,0 +1,71 @@
+/* ===== v4：头像缩小、对家（顶部座位）位置上移 ===== */
+
+.seat-wrap.rel-2 {
+  top: 82px;
+}
+
+.seat-badge {
+  padding: 6px 10px;
+  gap: 8px;
+  min-width: 122px;
+  border-radius: 14px;
+}
+
+.avatar {
+  width: 34px;
+  height: 34px;
+  font-size: 14px;
+  border-width: 2px;
+}
+
+.timer-ring {
+  width: 44px;
+  height: 44px;
+  inset: -5px;
+}
+
+.seat-name .nm {
+  font-size: 12.5px;
+  max-width: 88px;
+}
+
+.seat-sub {
+  font-size: 10.5px;
+  margin-top: 1px;
+}
+
+.bid-bubble {
+  font-size: 11px;
+  padding: 2px 8px;
+  top: -10px;
+}
+
+@media (max-height: 760px) {
+  .seat-wrap.rel-2 {
+    top: 74px;
+  }
+}
+
+@media (max-width: 860px) {
+  .seat-wrap.rel-2 {
+    top: 122px;
+  }
+  .seat-badge {
+    padding: 5px 8px;
+    gap: 6px;
+  }
+  .avatar {
+    width: 30px;
+    height: 30px;
+    font-size: 13px;
+  }
+  .timer-ring {
+    width: 38px;
+    height: 38px;
+    inset: -5px;
+  }
+  .seat-name .nm {
+    font-size: 11.5px;
+    max-width: 66px;
+  }
+}

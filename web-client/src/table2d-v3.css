@@ -1,0 +1,269 @@
+/* ===== v3：顶部栏比分、白金岛风格记牌器 ===== */
+
+.topbar {
+  gap: 10px;
+}
+
+.topbar-score {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  margin: 0 auto;
+  padding: 4px 14px;
+  border-radius: 12px;
+  background: rgba(255, 255, 255, 0.04);
+  border: 1px solid rgba(212, 175, 55, 0.18);
+  white-space: nowrap;
+}
+
+.tbs-item {
+  display: flex;
+  align-items: baseline;
+  gap: 6px;
+}
+
+.tbs-item label {
+  font-size: 11px;
+  color: #9fb0a8;
+  letter-spacing: 1px;
+}
+
+.tbs-item b {
+  font-family: var(--font-num);
+  font-size: 22px;
+  color: #f6e9c8;
+  line-height: 1;
+  font-variant-numeric: tabular-nums;
+}
+
+.tbs-item.xian b {
+  color: #f8df93;
+  font-size: 25px;
+}
+
+.tbs-item b.name {
+  font-family: var(--font-ui);
+  font-size: 14px;
+  color: #f2ecdd;
+  max-width: 110px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* ---------- 记牌器（整副牌剩余张数网格 + 历史出牌） ---------- */
+
+.tracker-panel {
+  width: 404px;
+  max-height: none;
+  padding: 8px 10px 9px;
+}
+
+.tracker-body {
+  display: flex;
+  gap: 10px;
+  align-items: stretch;
+}
+
+.counter-grid {
+  flex: 0 0 auto;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding-top: 1px;
+}
+
+.cg-row {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  height: 19px;
+}
+
+.cg-row.cg-head {
+  height: 16px;
+}
+
+.cg-suit {
+  width: 20px;
+  flex: 0 0 auto;
+  font-size: 13px;
+  text-align: center;
+  color: #cdb87b;
+  font-weight: 700;
+  line-height: 1;
+}
+
+.cg-suit.red { color: #e35b58; }
+.cg-suit.dark { color: #d7dfe6; }
+
+.cg-suit.trump-label {
+  font-size: 10px;
+  width: 26px;
+  letter-spacing: 0;
+  color: #cdb87b;
+}
+
+.cg-rank {
+  width: 21px;
+  flex: 0 0 auto;
+  font-size: 10px;
+  text-align: center;
+  color: #9fb0a8;
+  font-family: var(--font-num);
+  line-height: 1;
+}
+
+.cg-cell {
+  width: 21px;
+  height: 19px;
+  flex: 0 0 auto;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: 5px;
+  background: rgba(255, 255, 255, 0.07);
+  border: 1px solid rgba(255, 255, 255, 0.08);
+  font-family: var(--font-num);
+  font-size: 12px;
+  font-weight: 700;
+  color: #f3ead2;
+  line-height: 1;
+}
+
+.cg-cell.dark { color: #e7edf5; }
+.cg-cell.red { color: #ff9b96; }
+
+.cg-cell.zero {
+  opacity: 0.28;
+  background: rgba(255, 255, 255, 0.02);
+  color: #8a9a91;
+  border-color: transparent;
+}
+
+.cg-row.cg-trumps {
+  margin-top: 3px;
+  padding-top: 3px;
+  border-top: 1px dashed rgba(255, 255, 255, 0.1);
+  height: 24px;
+  gap: 4px;
+}
+
+.cg-cell.cg-trump {
+  width: auto;
+  min-width: 32px;
+  height: 22px;
+  padding: 0 4px;
+  gap: 2px;
+  border-radius: 6px;
+  background: rgba(212, 175, 55, 0.08);
+  border-color: rgba(212, 175, 55, 0.22);
+}
+
+.cg-cell.cg-trump i {
+  font-style: normal;
+  font-size: 11px;
+  color: #cdb87b;
+  font-family: Georgia, serif;
+}
+
+.cg-cell.cg-trump b {
+  font-size: 13px;
+}
+
+.cg-cell.cg-trump.red { color: #e35b58; }
+.cg-cell.cg-trump.dark { color: #e5ebf2; }
+.cg-cell.cg-trump.zero { opacity: 0.3; }
+
+.mini-crown {
+  width: 13px;
+  height: 13px;
+  display: block;
+}
+
+.history-col {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  border-left: 1px solid rgba(255, 255, 255, 0.08);
+  padding-left: 8px;
+}
+
+.history-title {
+  font-size: 10.5px;
+  color: #cdb87b;
+  letter-spacing: 1px;
+  margin-bottom: 3px;
+}
+
+.history-col .tracker-list {
+  max-height: 148px;
+  padding: 0;
+}
+
+.history-col .hist-trick {
+  padding: 3px 0 4px;
+}
+
+.history-col .hist-seat {
+  width: 30px;
+  font-size: 10px;
+}
+
+.history-col .hist-cards {
+  gap: 2px;
+}
+
+.history-col .tracker-empty {
+  padding: 2px;
+  font-size: 10.5px;
+}
+
+/* ---------- 响应式 ---------- */
+
+@media (max-width: 1250px) {
+  .topbar .chip.hide-sm { display: none; }
+  .topbar { gap: 6px; }
+  .topbar-score { gap: 10px; padding: 3px 10px; }
+  .tbs-item label { font-size: 10px; }
+  .tbs-item b { font-size: 19px; }
+  .tbs-item.xian b { font-size: 21px; }
+  .tbs-item b.name { font-size: 12.5px; max-width: 80px; }
+}
+
+@media (max-width: 860px) {
+  .topbar-score {
+    order: 20;
+    flex-basis: 100%;
+    justify-content: center;
+    margin: 0;
+    padding: 2px 8px;
+    gap: 12px;
+  }
+  .tbs-item label { font-size: 10px; }
+  .tbs-item b { font-size: 17px; }
+  .tbs-item.xian b { font-size: 19px; }
+  .felt-surface { top: 112px; }
+  .seat-wrap.rel-2 { top: 160px; }
+  .play-slot.slot-rel-2 { top: 28%; }
+  .play-slot.slot-rel-1, .play-slot.slot-rel-3 { top: 42%; }
+  .play-slot.slot-rel-0 { top: 49%; }
+  .tracker-panel {
+    width: auto;
+    left: 8px;
+    right: 8px;
+    top: 108px;
+    max-height: 64vh;
+    overflow-y: auto;
+  }
+  .tracker-body { flex-direction: column; gap: 8px; }
+  .counter-grid { align-self: center; }
+  .history-col {
+    border-left: none;
+    padding-left: 0;
+    border-top: 1px solid rgba(255, 255, 255, 0.08);
+    padding-top: 6px;
+  }
+  .history-col .tracker-list { max-height: 120px; }
+}

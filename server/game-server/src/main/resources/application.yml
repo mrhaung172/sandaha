@@ -1,0 +1,42 @@
+server:
+  port: 8090
+
+spring:
+  application:
+    name: sandaha-server
+  datasource:
+    url: jdbc:mysql://127.0.0.1:3306/sandaha_game?useUnicode=true&characterEncoding=utf8&serverTimezone=Asia/Shanghai&rewriteBatchedStatements=true&useSSL=false&allowPublicKeyRetrieval=true
+    username: ${DB_USER:root}
+    password: ${DB_PASSWORD:change-me}
+    driver-class-name: com.mysql.cj.jdbc.Driver
+    hikari:
+      maximum-pool-size: 20
+      minimum-idle: 2
+      connection-timeout: 5000
+  jackson:
+    default-property-inclusion: non_null
+
+logging:
+  level:
+    com.sandaha: INFO
+
+app:
+  sandaha:
+    auth-secret: ${AUTH_SECRET:sandaha-dev-secret}
+    gate:
+      enabled: true
+      password: ${GATE_PASSWORD:9527666}
+    max-active-rooms: 2000
+    max-online-sessions: 10000
+    timers:
+      bid-sec: 20
+      declare-sec: 30
+      bury-sec: 30
+      play-sec: 25
+    persist:
+      flush-ms: 50
+      batch-size: 100
+      queue-max: 5000
+      ack-mode: ENQUEUE
+    recovery:
+      offline-grace-sec: 300

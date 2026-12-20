@@ -1,0 +1,9 @@
+# build
+server/**/target/
+web-client/node_modules/
+web-client/dist/
+
+# logs & local
+*.log
+.idea/
+web-client/shots/

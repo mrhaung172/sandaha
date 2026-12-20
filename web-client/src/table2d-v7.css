@@ -1,0 +1,34 @@
+/* ===== v7：叫分/定主面板移到手牌上方（与出牌按钮同位置）+ 面板倒计时 ===== */
+
+.action-dock.above-hand {
+  bottom: calc(var(--hand-bottom) + 32px + var(--hand-h));
+}
+
+.panel-timer {
+  margin-left: auto;
+  flex: 0 0 auto;
+  font-family: var(--font-num);
+  font-size: 12.5px;
+  color: #e8cf8d;
+  letter-spacing: 0.5px;
+  white-space: nowrap;
+}
+
+.panel-timer b {
+  font-size: 16px;
+  font-weight: 800;
+  color: #ffe08a;
+  font-variant-numeric: tabular-nums;
+}
+
+@media (max-height: 720px) {
+  .action-dock.above-hand {
+    bottom: calc(var(--hand-bottom) + 28px + var(--hand-h));
+  }
+}
+
+@media (max-height: 560px) {
+  .action-dock.above-hand {
+    bottom: calc(var(--hand-bottom) + 24px + var(--hand-h));
+  }
+}

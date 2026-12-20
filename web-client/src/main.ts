@@ -1,0 +1,16 @@
+import { createApp } from 'vue'
+import { createPinia } from 'pinia'
+import App from './App.vue'
+import './style.css'
+import './table2d.css'
+import './table2d-v2.css'
+import './table2d-v3.css'
+import './table2d-v4.css'
+import './table2d-v5.css'
+import './table2d-v6.css'
+import './table2d-v7.css'
+import './table2d-v8.css'
+import './lobby-paused.css'
+import './room-ui.css'
+
+createApp(App).use(createPinia()).mount('#app')
