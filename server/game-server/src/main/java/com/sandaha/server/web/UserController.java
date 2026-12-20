@@ -36,7 +36,7 @@ public class UserController {
         List<Map<String, Object>> rows = jdbc.queryForList(
                 "SELECT room_id, room_code, base_stake, game_id, round_no, seat, delta, score_after, " +
                         "is_dealer, bid_score, xian_score, grade, " +
-                        "ROUND(UNIX_TIMESTAMP(created_at) * 1000) AS played_at " +
+                        "CAST(EXTRACT(EPOCH FROM created_at) * 1000 AS bigint) AS played_at " +
                         "FROM t_room_score_history WHERE user_id = ? " +
                         "ORDER BY created_at DESC, id DESC LIMIT 600", user.id());
         Map<String, Map<String, Object>> groups = new LinkedHashMap<>();
@@ -62,7 +62,7 @@ public class UserController {
                     "seat", intOf(r.get("seat"), 0),
                     "delta", intOf(r.get("delta"), 0),
                     "scoreAfter", intOf(r.get("score_after"), 0),
-                    "isDealer", intOf(r.get("is_dealer"), 0) == 1,
+                    "isDealer", Boolean.TRUE.equals(r.get("is_dealer")),
                     "bidScore", intOf(r.get("bid_score"), 0),
                     "xianScore", intOf(r.get("xian_score"), 0),
                     "grade", str(r.get("grade")),

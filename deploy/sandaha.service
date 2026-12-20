@@ -1,0 +1,17 @@
+[Unit]
+Description=Sandaha Card Game Server
+After=network.target postgresql.service
+
+[Service]
+Type=simple
+DynamicUser=yes
+WorkingDirectory=/opt/sandaha
+EnvironmentFile=/opt/sandaha/app.env
+ExecStart=/opt/sandaha/jre/bin/java -Xms128m -Xmx512m -Dfile.encoding=UTF-8 -jar /opt/sandaha/app/game-server.jar --server.address=127.0.0.1 --server.port=8090
+Restart=on-failure
+RestartSec=5
+StandardOutput=append:/opt/sandaha/logs/server.log
+StandardError=append:/opt/sandaha/logs/server.err.log
+
+[Install]
+WantedBy=multi-user.target

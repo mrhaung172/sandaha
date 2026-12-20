@@ -19,7 +19,7 @@ import java.util.concurrent.atomic.AtomicLong;
 import java.util.zip.GZIPOutputStream;
 
 /**
- * 单写线程批量异步落 MySQL：t_game_event（事件） + t_room_state（gzip 快照） + 结算写战绩/积分。
+ * 单写线程批量异步落 PostgreSQL：t_game_event（事件） + t_room_state（gzip 快照） + 结算写战绩/积分。
  */
 @Component
 public class DbPersistWriter {
@@ -126,13 +126,14 @@ public class DbPersistWriter {
 
     private void flushEvents(List<EventData> pending) {
         if (pending.isEmpty()) return;
-        String sql = "INSERT IGNORE INTO t_game_event (game_id, event_seq, room_id, event_type, payload, auto, created_at) VALUES (?,?,?,?,?,?,NOW(3))";
+        String sql = "INSERT INTO t_game_event (game_id, event_seq, room_id, event_type, payload, auto) " +
+                "VALUES (?,?,?,?,?,?) ON CONFLICT (game_id, event_seq) DO NOTHING";
         List<Object[]> args = new ArrayList<>(pending.size());
         for (EventData e : pending) {
             args.add(new Object[]{
                     e.gameId, e.eventSeq, e.roomId, e.eventType,
                     (e.payloadJson == null ? "{}" : e.payloadJson).getBytes(StandardCharsets.UTF_8),
-                    e.auto ? 1 : 0
+                    e.auto
             });
         }
         jdbc.batchUpdate(sql, args);
@@ -143,27 +144,29 @@ public class DbPersistWriter {
     private void upsertSnapshot(SnapshotData s) {
         byte[] blob = gzip(s.stateJson == null ? "{}" : s.stateJson);
         String sql = "INSERT INTO t_room_state (room_id, room_code, game_id, round_no, status, event_seq, state_blob, updated_at) " +
-                "VALUES (?,?,?,?,?,?,?,NOW(3)) " +
-                "ON DUPLICATE KEY UPDATE room_code=VALUES(room_code), game_id=VALUES(game_id), round_no=VALUES(round_no), " +
-                "status=VALUES(status), event_seq=VALUES(event_seq), state_blob=VALUES(state_blob), updated_at=NOW(3)";
+                "VALUES (?,?,?,?,?,?,?,CURRENT_TIMESTAMP) " +
+                "ON CONFLICT (room_id) DO UPDATE SET room_code=excluded.room_code, game_id=excluded.game_id, round_no=excluded.round_no, " +
+                "status=excluded.status, event_seq=excluded.event_seq, state_blob=excluded.state_blob, updated_at=excluded.updated_at";
         jdbc.update(sql, s.roomId, s.roomCode, s.gameId, s.roundNo, s.status, s.eventSeq, blob);
     }
 
     private void applySettle(SettleData s) {
-        jdbc.update("INSERT IGNORE INTO t_room (room_id, room_code, rule_profile_id, rule_profile_version, base_stake, owner_id, status, created_at, finished_at) " +
-                        "VALUES (?,?, 'hunan_standard', 1, ?, ?, 'FINISHED', NOW(3), NOW(3))",
+        jdbc.update("INSERT INTO t_room (room_id, room_code, rule_profile_id, rule_profile_version, base_stake, owner_id, status, created_at, finished_at) " +
+                        "VALUES (?,?, 'hunan_standard', 1, ?, ?, 'FINISHED', CURRENT_TIMESTAMP, CURRENT_TIMESTAMP) ON CONFLICT (room_id) DO NOTHING",
                 s.roomId, s.roomCode, s.baseStake, s.ownerUserId);
-        String recSql = "INSERT IGNORE INTO t_game_record (game_id, room_id, round_no, seat, user_id, nickname, is_dealer, is_surrender, bid_score, trump, " +
-                "xian_score, undercut_mult, bottom_points, grade, coin_delta, duration_ms, created_at) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,NOW(3))";
-        String histSql = "INSERT IGNORE INTO t_room_score_history (user_id, room_id, room_code, game_id, round_no, seat, delta, score_after, " +
-                "base_stake, is_dealer, bid_score, xian_score, grade, created_at) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,NOW(3))";
+        String recSql = "INSERT INTO t_game_record (game_id, room_id, round_no, seat, user_id, nickname, is_dealer, is_surrender, bid_score, trump, " +
+                "xian_score, undercut_mult, bottom_points, grade, coin_delta, duration_ms) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?) " +
+                "ON CONFLICT (game_id, seat) DO NOTHING";
+        String histSql = "INSERT INTO t_room_score_history (user_id, room_id, room_code, game_id, round_no, seat, delta, score_after, " +
+                "base_stake, is_dealer, bid_score, xian_score, grade) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?) " +
+                "ON CONFLICT (game_id, user_id) DO NOTHING";
         for (RecordData r : s.records) {
             jdbc.update(recSql, s.gameId, s.roomId, s.roundNo, r.seat, r.userId, r.nickname == null ? "" : r.nickname,
-                    r.isDealer ? 1 : 0, r.isSurrender ? 1 : 0,
+                    r.isDealer, r.isSurrender,
                     r.bidScore, r.trump, r.xianScore, r.undercutMult, r.bottomPoints, r.grade, r.coinDelta, r.durationMs);
             if (r.userId > 0) {
                 jdbc.update(histSql, r.userId, s.roomId, s.roomCode, s.gameId, s.roundNo, r.seat, r.coinDelta, r.scoreAfter,
-                        s.baseStake, r.isDealer ? 1 : 0, r.bidScore, r.xianScore, r.grade);
+                        s.baseStake, r.isDealer, r.bidScore, r.xianScore, r.grade);
             }
         }
         // 积分按房间维度累计（保存在房间快照与内存座位中），不再绑定/修改个人账号 t_user.coin

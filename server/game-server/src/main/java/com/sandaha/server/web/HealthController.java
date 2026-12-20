@@ -51,7 +51,7 @@ public class HealthController {
 
     @GetMapping("/rule-profiles")
     public List<Map<String, Object>> ruleProfiles() {
-        return jdbc.queryForList("SELECT profile_id AS profileId, name, json_body AS jsonBody, version FROM t_rule_profile WHERE status = 1");
+        return jdbc.queryForList("SELECT profile_id AS \"profileId\", name, json_body::text AS \"jsonBody\", version FROM t_rule_profile WHERE status = 1");
     }
 
     @GetMapping("/config/client")

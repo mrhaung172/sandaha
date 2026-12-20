@@ -1,0 +1,6 @@
+deploy/*.sh text eol=lf
+deploy/*.py text eol=lf
+deploy/*.service text eol=lf
+deploy/*.conf text eol=lf
+deploy/*.example text eol=lf
+*.sql text eol=lf

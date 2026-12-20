@@ -7,3 +7,9 @@ web-client/dist/
 *.log
 .idea/
 web-client/shots/
+
+# local deployment files
+*.env
+*.dump
+*.sql.gz
+deploy/.build/

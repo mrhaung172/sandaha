@@ -4,11 +4,13 @@ server:
 spring:
   application:
     name: sandaha-server
+  sql:
+    init:
+      mode: always
   datasource:
-    url: jdbc:mysql://127.0.0.1:3306/sandaha_game?useUnicode=true&characterEncoding=utf8&serverTimezone=Asia/Shanghai&rewriteBatchedStatements=true&useSSL=false&allowPublicKeyRetrieval=true
-    username: ${DB_USER:root}
-    password: ${DB_PASSWORD:change-me}
-    driver-class-name: com.mysql.cj.jdbc.Driver
+    url: ${DB_URL:jdbc:postgresql://127.0.0.1:5432/sandaha_game?reWriteBatchedInserts=true}
+    username: ${DB_USER:sandaha}
+    password: ${DB_PASSWORD}
     hikari:
       maximum-pool-size: 20
       minimum-idle: 2

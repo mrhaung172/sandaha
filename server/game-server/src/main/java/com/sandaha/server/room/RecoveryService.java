@@ -19,7 +19,7 @@ import java.util.Map;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.zip.GZIPInputStream;
 
-/** 启动时从 MySQL t_room_state 恢复进行中/刚结束的房间。 */
+/** 启动时从 PostgreSQL t_room_state 恢复进行中/刚结束的房间。 */
 @Component
 public class RecoveryService implements ApplicationRunner {
     private final JdbcTemplate jdbc;
@@ -52,25 +52,10 @@ public class RecoveryService implements ApplicationRunner {
     @Override
     public void run(ApplicationArguments args) {
         long t0 = System.currentTimeMillis();
-        try {
-            userService.ensureSchema();
-        } catch (Exception e) {
-            System.err.println("[recovery] ensureSchema failed: " + e.getMessage());
-        }
-        try {
-            userService.ensureDefaultRuleProfile();
-        } catch (Exception e) {
-            System.err.println("[recovery] ensureDefaultRuleProfile failed: " + e.getMessage());
-        }
-        try {
-            recoverRooms();
-        } catch (Exception e) {
-            System.err.println("[recovery] failed: " + e.getMessage());
-            e.printStackTrace();
-        } finally {
-            ready.set(true);
-            System.out.println("[recovery] ready, recoveredRooms=" + recoveredRooms + ", costMs=" + (System.currentTimeMillis() - t0));
-        }
+        userService.ensureDefaultRuleProfile();
+        recoverRooms();
+        ready.set(true);
+        System.out.println("[recovery] ready, recoveredRooms=" + recoveredRooms + ", costMs=" + (System.currentTimeMillis() - t0));
     }
 
     private void recoverRooms() {
