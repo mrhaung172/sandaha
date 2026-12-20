@@ -21,9 +21,12 @@ import LoginView from './views/LoginView.vue'
 import LobbyView from './views/LobbyView.vue'
 import RoomView from './views/RoomView.vue'
 import TableView from './views/TableView.vue'
+import { applyMock, mockScene } from './dev/mock'
 
 const store = useGameStore()
 onMounted(() => {
-  store.init()
+  const scene = mockScene()
+  if (scene) applyMock(scene)
+  else store.init()
 })
 </script>

@@ -1,0 +1,173 @@
+/**
+ * 开发期 UI 预览：无需后端，通过 URL 参数 `?mock=<scene>` 注入各阶段牌局状态，
+ * 方便在浏览器里逐个检查大厅/房间/牌桌各状态的布局与交互。
+ * 仅在 `import.meta.env.DEV` 下生效，生产构建会被 tree-shake。
+ *
+ * scene: lobby | room | bidding | declare | bury | playing | follow | waiting | result
+ */
+import { ws } from '../api/ws'
+import { sortHand } from '../data/cards'
+import { useGameStore } from '../stores/game'
+
+export function mockScene(): string {
+  if (!import.meta.env.DEV) return ''
+  return new URLSearchParams(location.search).get('mock') || ''
+}
+
+function shuffled(seed: number): number[] {
+  const ids = Array.from({ length: 92 }, (_, i) => i)
+  let s = seed
+  const rnd = () => {
+    s = (s * 9301 + 49297) % 233280
+    return s / 233280
+  }
+  for (let i = ids.length - 1; i > 0; i--) {
+    const j = Math.floor(rnd() * (i + 1))
+    ;[ids[i], ids[j]] = [ids[j], ids[i]]
+  }
+  return ids
+}
+
+export function applyMock(scene: string) {
+  const store = useGameStore()
+  // 拦截所有发包，避免触发真实连接与重连
+  ws.send = (cmd: number, data: Record<string, any> = {}) => {
+    console.info('[mock] send', cmd, data)
+  }
+  ws.connect = () => {}
+  const realFetch = window.fetch.bind(window)
+  window.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
+    const url = String(input)
+    if (url.startsWith('/api/v1/rooms')) {
+      const rooms = [
+        { roomId: 'a', roomCode: '512608', baseStake: 20, status: 'WAITING', roundNo: 0, ownerSeat: 0, ownerUserId: 9, owner: '长沙伢子', fillAi: true, humans: 2, total: 2, createdAt: 0 },
+        { roomId: 'b', roomCode: '730114', baseStake: 10, status: 'WAITING', roundNo: 4, ownerSeat: 0, ownerUserId: 1, owner: '湘江老王', fillAi: false, humans: 3, total: 3, createdAt: 0 },
+        { roomId: 'c', roomCode: '288391', baseStake: 50, status: 'WAITING', roundNo: 0, ownerSeat: 0, ownerUserId: 7, owner: '岳阳楼', fillAi: true, humans: 1, total: 1, createdAt: 0 }
+      ]
+      return new Response(JSON.stringify({ rooms }), { headers: { 'Content-Type': 'application/json' } })
+    }
+    return realFetch(input, init)
+  }) as typeof fetch
+  store.userId = 1
+  store.gateChecked = true
+  store.gatePassed = true
+  store.authChecked = true
+  store.loggedIn = true
+  store.nickname = '湘江老王'
+  store.wsStatus = 'open'
+
+  const room = store.room
+  room.roomId = 'r-mock'
+  room.roomCode = '836215'
+  room.baseStake = 20
+  room.ownerSeat = 0
+  room.yourSeat = 0
+  room.roundNo = 3
+  room.fillAi = true
+  room.seats = [
+    { seat: 0, userId: 1, nickname: '湘江老王', robot: false, online: true, score: 120, ready: true },
+    { seat: 1, userId: 2, nickname: 'AI·铁牛', robot: true, online: true, score: -60, ready: true },
+    { seat: 2, userId: 3, nickname: '岳麓山下的风', robot: false, online: true, score: 40, ready: scene !== 'room' },
+    { seat: 3, userId: 4, nickname: '橘子洲头', robot: false, online: scene !== 'playing', score: -100, ready: false }
+  ]
+  if (scene === 'room') {
+    room.status = 'WAITING'
+    room.seats = room.seats.slice(0, 3)
+    store.view = 'room'
+    return
+  }
+  if (scene === 'lobby' || !scene) {
+    store.view = 'lobby'
+    return
+  }
+
+  room.status = 'PLAYING'
+  store.view = 'table'
+  const deck = shuffled(7)
+  const g = store.game
+  const hands = [deck.slice(0, 21), deck.slice(21, 42), deck.slice(42, 63), deck.slice(63, 84)]
+  const bottom = deck.slice(84, 92)
+  g.gameId = 'g-mock'
+  g.handCounts = [21, 21, 21, 21]
+  g.hand = hands[0]
+  g.deadline = Date.now() + 14000
+  g.trustee = [0, 0, 0, 0]
+
+  if (scene === 'bidding') {
+    g.phase = 'BIDDING'
+    g.currentBidder = 0
+    g.currentLowest = 75
+    g.bidActions = [-1, 0, 75, -1]
+    return
+  }
+  g.dealerSeat = 0
+  g.bidScore = 65
+  if (scene === 'declare') {
+    g.phase = 'DECLARE_TRUMP'
+    g.hand = [...hands[0], ...bottom]
+    g.handCounts = [29, 21, 21, 21]
+    g.bidActions = [65, 0, 70, 0]
+    return
+  }
+  g.trump = 'HEART'
+  if (scene === 'bury') {
+    g.phase = 'BURY_BOTTOM'
+    g.hand = [...hands[0], ...bottom]
+    g.handCounts = [29, 21, 21, 21]
+    store.ui.burySelected = sortHand(g.hand, 'HEART').slice(-3)
+    return
+  }
+
+  // 出牌阶段：已过 6 轮
+  g.phase = 'PLAYING'
+  g.trickNo = 7
+  g.firstPlayDone = true
+  g.xianTrickPoints = 35
+  const played = 6
+  const hist = []
+  for (let t = 0; t < played; t++) {
+    const plays = [0, 1, 2, 3].map((seat) => ({ seat, cardIds: [hands[seat][20 - t]] }))
+    hist.push({ trickNo: t + 1, winnerSeat: t % 4, points: t % 3 === 0 ? 10 : 0, plays })
+  }
+  g.historyTricks = hist
+  for (let s = 0; s < 4; s++) hands[s] = hands[s].slice(0, 21 - played)
+  g.hand = hands[0]
+  g.handCounts = [15, 15, 15, 15]
+
+  if (scene === 'result') {
+    g.phase = 'FINISHED'
+    room.status = 'FINISHED'
+    g.settlement = {
+      dealerSeat: 0, bidScore: 65, xianScore: 40, delta: -25, xianWin: false,
+      gradeLabel: '小胜', surrender: false, undercutMult: 0, bottomPoints: 15, trickPoints: 40,
+      earlyFinish: false, bottomCards: bottom, perSeatDelta: { 0: 60, 1: -20, 2: -20, 3: -20 }
+    }
+    store.ui.resultVisible = true
+    return
+  }
+  if (scene === 'waiting') {
+    g.turnSeat = 2
+    g.currentTrick = [{ seat: 1, cardIds: [hands[1][0]] }]
+    g.tablePlays = [...g.currentTrick]
+    return
+  }
+  if (scene === 'follow') {
+    // 右家首出一对，轮到我跟
+    g.turnSeat = 0
+    const lead = [hands[3][0], hands[3][1]]
+    g.currentTrick = [
+      { seat: 3, cardIds: lead },
+      { seat: 1, cardIds: [hands[1][0], hands[1][1]] },
+      { seat: 2, cardIds: [hands[2][0], hands[2][1]] }
+    ]
+    g.tablePlays = [...g.currentTrick]
+    g.mustPlayCount = 2
+    g.selectable = sortHand(g.hand, 'HEART').slice(0, 6)
+    g.leadGroup = 0
+    return
+  }
+  // playing：我首出
+  g.turnSeat = 0
+  g.selectable = null
+  store.ui.selected = [sortHand(g.hand, 'HEART')[3]]
+}

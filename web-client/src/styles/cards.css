@@ -1,0 +1,68 @@
+/* ====================== 扑克牌面（三打哈 / 斗地主共用） ====================== */
+.pcard {
+  position: relative;
+  flex: 0 0 auto;
+  border-radius: calc(var(--cw) * 0.11);
+  background: linear-gradient(160deg, #fffdf8 0%, #f7efdd 60%, #eee3cb 100%);
+  border: 2px solid #d7c49a;
+  box-shadow: 0 3px 9px rgba(0, 0, 0, 0.38), inset 0 0 0 1px rgba(255, 255, 255, 0.85);
+  color: var(--c-card-dark);
+  user-select: none;
+  -webkit-user-select: none;
+  overflow: hidden;
+  transition: transform 0.14s ease, box-shadow 0.14s ease;
+}
+.pcard.red { color: var(--c-card-red); }
+.pcard.dark { color: var(--c-card-dark); }
+.pcard.clickable { cursor: pointer; }
+
+.pc-center {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  pointer-events: none;
+}
+.face-center { flex-direction: column; line-height: 1; }
+.pcard .center-rank {
+  font-family: "Bahnschrift", "DIN Alternate", "Segoe UI", "Helvetica Neue", Arial, sans-serif;
+  font-weight: 900;
+  font-size: calc(var(--cw) * 0.48);
+  letter-spacing: -1.5px;
+  line-height: 0.95;
+}
+.pcard .center-rank.wide { letter-spacing: -2.5px; }
+.pcard .center-suit {
+  font-size: calc(var(--cw) * 0.38);
+  line-height: 1;
+  margin-top: calc(var(--cw) * 0.04);
+}
+.joker-svg {
+  width: calc(var(--cw) * 0.68);
+  height: calc(var(--cw) * 0.68);
+  display: block;
+  filter: drop-shadow(0 1px 1px rgba(0, 0, 0, 0.12));
+}
+
+.pcard.pback {
+  background: linear-gradient(150deg, #19536f 0%, #0c3145 52%, #061b2b 100%);
+  border: 2px solid #c9a24a;
+}
+.pback-pattern {
+  position: absolute;
+  inset: 8%;
+  border-radius: calc(var(--cw) * 0.07);
+  border: 1px solid rgba(240, 210, 130, 0.55);
+  background:
+    repeating-linear-gradient(45deg, rgba(212, 175, 55, 0.2) 0 1.5px, transparent 1.5px 8px),
+    repeating-linear-gradient(-45deg, rgba(212, 175, 55, 0.2) 0 1.5px, transparent 1.5px 8px);
+}
+
+/* 小牌（记牌器 / 结算 / 历史）：去掉粗边框 */
+.pcard.mini { border-width: 1px; box-shadow: 0 1px 3px rgba(0, 0, 0, 0.35); }
+
+@keyframes playIn {
+  from { opacity: 0; transform: translateY(22px) scale(0.86); }
+  to { opacity: 1; transform: none; }
+}

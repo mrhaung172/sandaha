@@ -229,6 +229,8 @@ export const useGameStore = defineStore('game', () => {
     roundNo: 0,
     status: 'WAITING',
     fillAi: true,
+    /** 玩法标识（服务端未下发时默认三打哈），用于选择牌桌模块 */
+    gameType: 'sandaha',
     seats: [] as SeatInfo[]
   })
 
@@ -247,6 +249,8 @@ export const useGameStore = defineStore('game', () => {
     hand: [] as number[],
     handCounts: [0, 0, 0, 0] as number[],
     bottom: [] as number[],
+    /** 庄家自己扣下的 8 张底牌（仅庄家可见，记牌器中展示） */
+    myBuried: [] as number[],
     currentTrick: [] as Array<{ seat: number; cardIds: number[]; kind?: number; pattern?: any }>,
     // 2D 牌桌展示用：本轮打出的牌保留一段时间，直到下一轮新牌打出
     tablePlays: [] as Array<{ seat: number; cardIds: number[]; kind?: number; pattern?: any }>,
@@ -669,6 +673,7 @@ export const useGameStore = defineStore('game', () => {
     game.hand = []
     game.handCounts = [0, 0, 0, 0]
     game.bottom = []
+    game.myBuried = []
     game.currentTrick = []
     game.trickNo = 0
     game.turnSeat = -1
@@ -1040,6 +1045,10 @@ export const useGameStore = defineStore('game', () => {
       case 2017: { // BOTTOM_BURIED
         game.phase = 'PLAYING'
         game.deadline = data.deadline || 0
+        if (data.hand && game.dealerSeat === room.yourSeat) {
+          const after = new Set<number>(data.hand)
+          game.myBuried = game.hand.filter((id) => !after.has(id))
+        }
         if (data.hand) game.hand = data.hand
         if (data.handCounts) game.handCounts = data.handCounts
         game.currentTrick = []
@@ -1276,6 +1285,7 @@ export const useGameStore = defineStore('game', () => {
     room.roundNo = data.roundNo ?? room.roundNo
     room.status = data.status || room.status
     room.fillAi = data.fillAi ?? room.fillAi
+    room.gameType = data.gameType || room.gameType || 'sandaha'
     room.seats = data.seats || []
   }
 
@@ -1304,6 +1314,13 @@ export const useGameStore = defineStore('game', () => {
     game.hand = data.hand || []
     game.handCounts = data.handCounts || [0, 0, 0, 0]
     game.bottom = data.bottom || []
+    {
+      const handSet = new Set<number>(game.hand)
+      const buriedKnown = game.dealerSeat === room.yourSeat && game.phase !== 'DECLARE_TRUMP' && game.phase !== 'BURY_BOTTOM'
+      game.myBuried = buriedKnown && game.bottom.length === 8 && !game.bottom.some((id) => handSet.has(id))
+        ? [...game.bottom]
+        : []
+    }
     game.currentTrick = data.currentTrick || []
     game.tablePlays = (data.currentTrick || []).map((t: any) => ({
       seat: t.seat, cardIds: t.cardIds || [], kind: t.kind, pattern: t.pattern

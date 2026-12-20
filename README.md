@@ -15,14 +15,18 @@ sandaha/
 │     └─ src/main/resources/schema.sql        # PostgreSQL 建表和索引
 └─ web-client/                    # Vite + Vue 3 + TS + Pinia（纯 2D DOM/CSS 牌桌，无 Three.js 依赖）
    ├─ src/
+   │  ├─ games/registry.ts           # 玩法注册表（三打哈 / 跑胡子 / 斗地主 / 麻将：名称、人数、上线状态）
+   │  ├─ games/sandaha/              # 三打哈牌桌模块：HUD、出牌区、叫分/定主/扣底/出牌操作、记牌器、结算详情
+   │  ├─ components/table/           # 所有玩法共用的牌桌外壳：TableShell（顶栏/排座/菜单/积分榜/断线）、
+   │  │                              #   SeatBadge、ActionBar（统一操作条+倒计时）、PokerHand（滑动多选手牌）、ResultModal
    │  ├─ components/PlayingCard.vue  # 2D 平面纸牌（中央大号点数 + 花色 / 皇冠王 / 牌背）
    │  ├─ views/LoginView.vue         # 玩家登录（输入用户名即可，Cookie 保持 1 年）
-   │  ├─ views/LobbyView.vue         # 大厅（当前玩家/我的战绩、多人房间创建/搜索/加入 + 人机练习）
-   │  ├─ views/RoomView.vue          # 多人房间等待页（座位、准备、踢人、解散、开局）
-   │  ├─ views/TableView.vue         # 2D 牌桌：手牌一字直线、四人出牌区、赢墩高亮、HUD 与交互
-   │  ├─ table2d.css                 # 2D 牌桌样式（丝绒桌面、纸牌、出牌区、响应式）
-   │  ├─ table2d-v2..v8.css          # 迭代样式：中央大标/记牌器/顶栏比分/座位/重叠手牌/窗口自适应/面板位置/移动端
-   │  ├─ room-ui.css                 # 大厅多人房间、等待房间页与移动端样式
+   │  ├─ views/LobbyView.vue         # 大厅（玩法切换、快速开始/创建/人机/房间号加入、公开房间、战绩）
+   │  ├─ views/RoomView.vue          # 多人房间等待页（按玩法人数排座、准备、踢人、解散、开局）
+   │  ├─ views/TableView.vue         # 按 room.gameType 分发到对应玩法的牌桌模块
+   │  ├─ styles/                     # tokens（设计令牌）/ base / cards / pages / table（外壳）
+   │  ├─ dev/mock.ts                 # 开发期 UI 预览：`npm run dev` 后访问 /?mock=playing 等（仅 DEV 生效）
+   │  ├─ game/settings.ts            # 玩家偏好（音效开关，本地持久化）+ 全局共享倒计时时钟
    │  ├─ game/audio.ts               # WebAudio 拟人出牌/牌桌音效 + 人声播报播放
    │  ├─ game/voice.ts               # 报牌/叫分语音 key 映射（牌面/对子/牌型/分数）
    │  ├─ stores/game.ts              # Pinia：登录、房间、对局状态、WS 消息归约

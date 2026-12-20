@@ -1,0 +1,62 @@
+/* =====================================================================
+ * 设计令牌：所有页面 / 所有玩法共用。新增玩法只允许引用这些变量，
+ * 不再在玩法样式中硬编码颜色、圆角、字号。
+ * ===================================================================== */
+:root {
+  /* 色彩 */
+  --c-bg: #04090c;
+  --c-felt: #0f4233;
+  --c-felt-deep: #072019;
+  --c-surface: rgba(10, 24, 27, 0.86);
+  --c-surface-2: rgba(255, 255, 255, 0.05);
+  --c-line: rgba(212, 175, 55, 0.24);
+  --c-line-soft: rgba(255, 255, 255, 0.08);
+  --c-gold: #d4af37;
+  --c-gold-soft: #f1d98a;
+  --c-gold-deep: #b8891f;
+  --c-text: #ece5d5;
+  --c-muted: #93a59d;
+  --c-pos: #5fd69b;
+  --c-neg: #ff8a8a;
+  --c-danger: #e5484d;
+  --c-ai: #a9b4ff;
+  --c-card-red: #d21f2c;
+  --c-card-dark: #182130;
+
+  --g-gold: linear-gradient(135deg, #f8e4a6 0%, #d4af37 50%, #b8891f 100%);
+
+  /* 尺寸 */
+  --r-sm: 8px;
+  --r-md: 12px;
+  --r-lg: 18px;
+  --r-pill: 999px;
+  --sp-1: 4px;
+  --sp-2: 8px;
+  --sp-3: 12px;
+  --sp-4: 16px;
+  --sp-5: 24px;
+
+  /* 字体 */
+  --font-ui: "Noto Sans SC", "Microsoft YaHei", "PingFang SC", "Segoe UI", sans-serif;
+  --font-title: "STKaiti", "KaiTi", "Songti SC", "Noto Serif SC", serif;
+  --font-num: "DIN Alternate", "Bahnschrift", "Segoe UI", sans-serif;
+  --fs-xs: 11px;
+  --fs-sm: 12.5px;
+  --fs-md: 14px;
+  --fs-lg: 16px;
+
+  --shadow-1: 0 8px 24px rgba(0, 0, 0, 0.35);
+  --shadow-2: 0 20px 60px rgba(0, 0, 0, 0.55);
+
+  /* 安全区 */
+  --safe-l: env(safe-area-inset-left, 0px);
+  --safe-r: env(safe-area-inset-right, 0px);
+  --safe-t: env(safe-area-inset-top, 0px);
+  --safe-b: env(safe-area-inset-bottom, 0px);
+
+  /* 兼容旧变量名 */
+  --gold: var(--c-gold);
+  --gold-soft: var(--c-gold-soft);
+  --text: var(--c-text);
+  --muted: var(--c-muted);
+}

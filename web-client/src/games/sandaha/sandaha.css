@@ -1,0 +1,197 @@
+/* =====================================================================
+ * 三打哈私有样式：HUD、出牌区、阶段面板、记牌器
+ * ===================================================================== */
+
+/* ---------- HUD ---------- */
+.sd-hud { display: flex; align-items: center; gap: 14px; padding: 4px 6px; }
+.sd-trump {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  height: 30px;
+  padding: 0 10px 0 8px;
+  border-radius: var(--r-pill);
+  background: #f7efdd;
+  color: var(--c-card-dark);
+  box-shadow: 0 0 0 1px rgba(212, 175, 55, 0.6), 0 0 14px rgba(212, 175, 55, 0.25);
+}
+.sd-trump small { font-size: 11px; font-weight: 800; color: #6b5a2e; }
+.sd-trump b { font-size: 19px; line-height: 1; }
+.sd-trump.red b { color: var(--c-card-red); }
+.sd-progress { display: flex; flex-direction: column; gap: 3px; width: 150px; }
+.sdp-label { display: flex; align-items: baseline; gap: 5px; font-size: 12px; color: var(--c-muted); }
+.sdp-label b { font-size: 18px; color: var(--c-gold-soft); line-height: 1; }
+.sdp-bar { height: 4px; border-radius: 4px; background: rgba(255, 255, 255, 0.1); overflow: hidden; }
+.sdp-bar i { display: block; height: 100%; border-radius: inherit; background: var(--g-gold); transition: width 0.4s ease; }
+.sdp-bar i.over { background: linear-gradient(90deg, #5fd69b, #2fa36b); }
+.sd-phase { font-size: var(--fs-sm); color: var(--c-muted); white-space: nowrap; }
+
+/* ---------- 出牌区（按座位方位） ---------- */
+.play-field { position: absolute; inset: 0; z-index: 14; pointer-events: none; }
+.play-slot { position: absolute; display: flex; justify-content: center; }
+.play-slot.slot-top { top: 78px; left: 50%; transform: translateX(-50%); }
+.play-slot.slot-left { left: clamp(150px, 20%, 260px); top: 50%; transform: translateY(-50%); }
+.play-slot.slot-right { right: clamp(150px, 20%, 260px); top: 50%; transform: translateY(-50%); }
+.play-slot.slot-bottom { bottom: 6px; left: 50%; transform: translateX(-50%); }
+.play-cards { position: relative; display: flex; }
+.play-cards .pcard { animation: playIn 0.26s cubic-bezier(0.2, 0.9, 0.3, 1.15) both; box-shadow: 0 6px 16px rgba(0, 0, 0, 0.42); }
+.play-cards .pcard + .pcard { margin-left: calc(var(--cw) * -0.24); }
+.play-cards.winner .pcard { box-shadow: 0 0 0 2.5px #f0cf70, 0 8px 20px rgba(0, 0, 0, 0.45), 0 0 22px rgba(212, 175, 55, 0.5); }
+.win-badge {
+  position: absolute;
+  top: -28px;
+  left: 50%;
+  transform: translateX(-50%);
+  padding: 3px 11px;
+  border-radius: var(--r-pill);
+  font-size: 12.5px;
+  font-weight: 800;
+  white-space: nowrap;
+  color: #062216;
+  background: linear-gradient(135deg, #8ff0c0, #3fbf83);
+  box-shadow: 0 4px 12px rgba(0, 0, 0, 0.35);
+  animation: popIn 0.25s ease;
+}
+
+/* ---------- 抠底展示 ---------- */
+.reveal-panel {
+  position: absolute;
+  left: 50%;
+  top: 46%;
+  transform: translate(-50%, -50%);
+  z-index: 40;
+  padding: 14px 20px;
+  text-align: center;
+  border-color: rgba(212, 175, 55, 0.6);
+  animation: popIn 0.35s cubic-bezier(0.2, 0.9, 0.3, 1.25);
+  pointer-events: none;
+}
+.reveal-title { margin-bottom: 10px; font-size: 15px; font-weight: 700; color: var(--c-gold-soft); letter-spacing: 2px; }
+.reveal-title b { font-size: 22px; }
+.reveal-title span { margin-left: 8px; font-size: 12px; font-weight: 500; color: var(--c-muted); }
+.reveal-cards { display: flex; flex-wrap: wrap; justify-content: center; gap: 5px; }
+
+/* ---------- 叫分步进器 ---------- */
+.stepper {
+  display: inline-flex;
+  align-items: center;
+  border-radius: var(--r-pill);
+  border: 1px solid var(--c-line);
+  background: rgba(0, 0, 0, 0.3);
+}
+.stepper button {
+  width: 36px;
+  height: 36px;
+  border: none;
+  background: none;
+  font-size: 20px;
+  line-height: 1;
+  color: var(--c-gold-soft);
+}
+.stepper button:disabled { opacity: 0.3; cursor: not-allowed; }
+.stepper b { min-width: 34px; text-align: center; font-size: 18px; color: var(--c-text); }
+
+/* ---------- 定主按钮 ---------- */
+.trump-btn {
+  display: inline-flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 2px;
+  min-width: 58px;
+  padding: 6px 8px;
+  border-radius: var(--r-md);
+  border: 1px solid var(--c-line);
+  background: #f7efdd;
+  color: var(--c-card-dark);
+  transition: transform 0.12s ease, box-shadow 0.12s ease;
+}
+.trump-btn:hover { box-shadow: 0 0 0 2px #f0cf70; transform: translateY(-2px); }
+.trump-btn b { font-size: 22px; line-height: 1; }
+.trump-btn.red b { color: var(--c-card-red); }
+.trump-btn span { display: flex; align-items: baseline; gap: 3px; font-size: 11px; font-weight: 700; color: #5b5240; }
+.trump-btn em { font-style: normal; font-size: 12px; color: #a0781c; }
+
+/* ---------- 记牌器 ---------- */
+.tracker-dock {
+  position: absolute;
+  top: 10px;
+  left: 12px;
+  z-index: 30;
+  max-width: calc(100% - 24px);
+  max-height: calc(100% - 20px);
+  display: flex;
+  animation: riseIn 0.18s ease;
+}
+.tracker {
+  display: flex;
+  gap: 12px;
+  padding: 10px 12px;
+  border-radius: var(--r-md);
+  min-height: 0;
+  max-height: 100%;
+}
+.tracker-grid { display: flex; flex-direction: column; gap: 3px; flex: 0 0 auto; }
+.tg-row { display: grid; grid-template-columns: 30px repeat(9, 20px); gap: 3px; align-items: center; }
+.tg-head span { font-size: 10.5px; color: var(--c-muted); text-align: center; font-weight: 700; }
+.tg-suit { font-size: 15px; text-align: center; color: #d7dfe6; }
+.tg-suit.red { color: #ff7b7b; }
+.tg-cell {
+  height: 20px;
+  border-radius: 4px;
+  display: grid;
+  place-items: center;
+  font-size: 12px;
+  font-weight: 800;
+  color: #18202c;
+  background: #f1e9d6;
+}
+.tg-cell.red { color: var(--c-card-red); }
+.tg-cell.zero { background: rgba(255, 255, 255, 0.06); color: rgba(255, 255, 255, 0.25); }
+.tg-trumps { grid-template-columns: 30px repeat(4, 1fr); margin-top: 3px; }
+.tg-trumps .tg-suit { font-size: 11px; color: var(--c-gold-soft); font-weight: 700; }
+.tg-cell.wide { display: flex; justify-content: center; gap: 3px; font-size: 10.5px; padding: 0 4px; }
+.tg-cell.wide b { font-size: 12px; }
+.tracker-note { margin: 4px 0 0; font-size: 10.5px; color: var(--c-muted); }
+
+.tracker-side { display: flex; flex-direction: column; gap: 6px; width: 168px; min-height: 0; }
+.ts-title { font-size: 11.5px; font-weight: 700; color: var(--c-gold-soft); }
+.ts-title em { font-style: normal; color: var(--c-muted); font-weight: 500; margin-left: 4px; }
+.ts-cards { display: flex; flex-wrap: wrap; gap: 2px; }
+.tracker-buried { padding-bottom: 6px; border-bottom: 1px solid var(--c-line-soft); display: flex; flex-direction: column; gap: 4px; }
+.tracker-history { flex: 1; min-height: 0; max-height: 150px; overflow-y: auto; display: flex; flex-direction: column; gap: 6px; scrollbar-width: thin; }
+.tracker-empty { font-size: 11.5px; color: var(--c-muted); }
+.th-trick { display: flex; flex-direction: column; gap: 2px; }
+.th-head { display: flex; justify-content: space-between; font-size: 11px; color: var(--c-muted); }
+.th-head em { font-style: normal; color: var(--c-pos); }
+.th-play { display: flex; align-items: center; gap: 6px; padding: 1px 3px; border-radius: 4px; }
+.th-play.win { background: rgba(212, 175, 55, 0.12); }
+.th-seat { width: 40px; flex: 0 0 auto; font-size: 11px; color: #cfd8d3; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+
+/* ---------- 响应式 ---------- */
+@media (max-width: 640px) {
+  .sd-hud { width: 100%; justify-content: space-between; padding: 4px 8px; border-radius: var(--r-md); background: rgba(255, 255, 255, 0.04); }
+  .sd-progress { flex: 1; max-width: 180px; }
+  .play-slot.slot-top { top: 62px; }
+  .play-slot.slot-left { left: 8px; top: calc(24% + 56px); transform: none; }
+  .play-slot.slot-right { right: 8px; top: calc(24% + 56px); transform: none; }
+  .tracker { flex-direction: column; }
+  .tracker-side { width: auto; }
+  .tracker-history { max-height: 120px; }
+  .trump-btn { min-width: 52px; padding: 5px 6px; }
+}
+
+@media (max-height: 500px) and (orientation: landscape) {
+  .sd-hud { gap: 10px; padding: 0; }
+  .sd-trump { height: 26px; }
+  .sd-trump b { font-size: 16px; }
+  .sd-progress { width: 120px; }
+  .sdp-label b { font-size: 15px; }
+  .play-slot.slot-top { top: 46px; }
+  .play-slot.slot-left { left: clamp(130px, 18%, 200px); }
+  .play-slot.slot-right { right: clamp(130px, 18%, 200px); }
+  .play-slot.slot-bottom { bottom: 2px; }
+  .win-badge { top: -22px; font-size: 11px; }
+  .stepper button { width: 30px; height: 30px; }
+  .trump-btn { flex-direction: row; gap: 4px; padding: 4px 8px; }
+  .trump-btn b { font-size: 17px; }
+}
