@@ -22,7 +22,7 @@ logging:
 
 app:
   sandaha:
-    auth-secret: ${AUTH_SECRET:sandaha-dev-secret}
+    auth-secret: ${AUTH_SECRET:}
     gate:
       enabled: true
       password: ${GATE_PASSWORD:9527666}

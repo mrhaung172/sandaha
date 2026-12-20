@@ -66,11 +66,21 @@ public class GateController {
     }
 
     private static String clientIp(HttpServletRequest req) {
+        String remote = req.getRemoteAddr();
+        // 仅当请求来自本机反向代理时才采信 X-Forwarded-For，并取最后一跳（代理追加的真实地址），
+        // 避免客户端伪造首段 IP 绕过门禁失败限速。
         String xff = req.getHeader("X-Forwarded-For");
-        if (xff != null && !xff.isBlank()) {
-            int comma = xff.indexOf(',');
-            return (comma >= 0 ? xff.substring(0, comma) : xff).trim();
+        if (xff != null && !xff.isBlank() && isLoopback(remote)) {
+            String[] parts = xff.split(",");
+            for (int i = parts.length - 1; i >= 0; i--) {
+                String ip = parts[i].trim();
+                if (!ip.isEmpty()) return ip;
+            }
         }
-        return req.getRemoteAddr();
+        return remote;
+    }
+
+    private static boolean isLoopback(String ip) {
+        return "127.0.0.1".equals(ip) || "::1".equals(ip) || "0:0:0:0:0:0:0:1".equals(ip);
     }
 }

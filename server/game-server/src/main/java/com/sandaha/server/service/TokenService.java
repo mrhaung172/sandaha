@@ -5,6 +5,7 @@ import com.sandaha.server.config.AppProperties;
 import org.springframework.stereotype.Service;
 
 import java.nio.charset.StandardCharsets;
+import java.security.MessageDigest;
 import java.util.Base64;
 
 @Service
@@ -32,9 +33,10 @@ public class TokenService {
             if (dot <= 0) return -1;
             String payload = raw.substring(0, dot);
             String sig = raw.substring(dot + 1);
-            if (!sig.equals(AppConfig.hmac(payload, secret))) return -1;
+            if (!MessageDigest.isEqual(sig.getBytes(StandardCharsets.UTF_8),
+                    AppConfig.hmac(payload, secret).getBytes(StandardCharsets.UTF_8))) return -1;
             int sep = payload.indexOf('.');
-            if (sep < 0) return Long.parseLong(payload);
+            if (sep < 0) return -1;
             long uid = Long.parseLong(payload.substring(0, sep));
             long exp = Long.parseLong(payload.substring(sep + 1));
             if (System.currentTimeMillis() > exp) return -1;

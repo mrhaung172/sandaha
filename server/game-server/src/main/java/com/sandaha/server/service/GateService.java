@@ -80,7 +80,8 @@ public class GateService {
             if (dot <= 0) return false;
             String payload = raw.substring(0, dot);
             String sig = raw.substring(dot + 1);
-            if (!sig.equals(AppConfig.hmac(payload, secret))) return false;
+            if (!MessageDigest.isEqual(sig.getBytes(StandardCharsets.UTF_8),
+                    AppConfig.hmac(payload, secret).getBytes(StandardCharsets.UTF_8))) return false;
             String[] parts = payload.split("\\.");
             if (parts.length < 2 || !"gate".equals(parts[0])) return false;
             long exp = Long.parseLong(parts[1]);
