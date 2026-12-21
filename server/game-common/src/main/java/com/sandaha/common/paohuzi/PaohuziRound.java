@@ -16,7 +16,7 @@ import static com.sandaha.common.paohuzi.PaohuziRules.*;
 
 /** 一轮只让当前有优先权的玩家操作。手牌、庄位、回合与托管由房间已有的对局状态承载。 */
 public class PaohuziRound {
-    private static final Set<String> AUTO_ACTIONS = Set.of("摸牌", "起提", "偎", "臭偎", "提", "跑");
+    private static final Set<String> AUTO_ACTIONS = Set.of("摸牌", "起提", "偎", "提", "跑");
 
     public record Choice(String action, List<Integer> cards) {
         Choice(String action) { this(action, List.of()); }
@@ -80,31 +80,32 @@ public class PaohuziRound {
         return !pending.isEmpty() && pending.getFirst().choices.getFirst().action.equals("摸牌");
     }
 
-    /** 摸牌、起提、偎、臭偎、提、跑均为规则必定操作，由服务端自动执行，不让玩家手动确认。 */
+    /** 规则强制的动作由服务端自动执行。 */
     public boolean awaitingAuto() {
         if (pending.isEmpty()) return false;
         var choices = pending.getFirst().choices;
         return choices.size() == 1 && AUTO_ACTIONS.contains(choices.getFirst().action);
     }
 
+    // 偎对四家都只亮最上面一张。计分和跑、提仍使用原始门子。
+    private static List<Meld> visibleMelds(List<Meld> groups) {
+        return groups.stream().map(m -> m.kind() == Kind.WEI
+                ? new Meld(Kind.WEI, List.of(m.cards().getFirst(), -1, -1)) : m).toList();
+    }
+
     public View view(int seat) {
-        var visible = new ArrayList<List<Meld>>();
-        for (int i = 0; i < 4; i++) {
-            if (i == seat) visible.add(melds.get(i));
-            else visible.add(melds.get(i).stream().map(m -> m.kind() == Kind.WEI
-                    ? new Meld(Kind.WEI, List.of(-1, -1, -1)) : m).toList());
-        }
+        var visible = melds.stream().map(PaohuziRound::visibleMelds).toList();
         boolean autoDraw = awaitingDraw();
         boolean autoAction = awaitingAuto();
         var choices = !autoAction && !pending.isEmpty() && pending.getFirst().seat == seat
                 ? pending.getFirst().choices : List.<Choice>of();
-        // 自摸成偎时只让摸牌者看这张牌，避免其他人从翻牌快照读到暗偎。
+        // 自动偎落牌前，刚摸到的字仍只对本人可见。
         boolean concealed = seat != source && !pending.isEmpty()
                 && pending.getFirst().choices.getFirst().action.equals("偎");
-        List<Integer> visibleLastCards = lastCards == null ? List.of()
-                : (seat != lastSeat && "偎".equals(lastAction) ? List.of(-1, -1, -1) : lastCards);
+        var visibleLastCards = "偎".equals(lastAction) ? visible.get(lastSeat).getLast().cards() : lastCards;
         return new View(step, pile.size(), points(melds.get(seat)), concealed ? -2 : face, source, drawn,
-                autoDraw, autoAction, lastSeat, lastAction, visibleLastCards, visible, discards, choices, winner, winning, score);
+                autoDraw, autoAction, lastSeat, lastAction, visibleLastCards, visible, discards, choices, winner,
+                visibleMelds(winning), score);
     }
 
     public void act(GameEngine g, int seat, int version, int index) {
@@ -177,7 +178,7 @@ public class PaohuziRound {
                 face = -1;
                 offerDiscard(g, seat, false);
             }
-            case "碰", "偎", "臭偎", "跑", "提" -> {
+            case "碰", "偎", "跑", "提" -> {
                 Kind kind = switch (move.action) {
                     case "碰" -> Kind.PENG;
                     case "跑" -> Kind.PAO;
@@ -227,7 +228,7 @@ public class PaohuziRound {
             int own = Collections.frequency(g.hands.get(seat), card);
             boolean wei = hasMeld(seat, Kind.WEI);
             if (own >= 2 || wei) {
-                String action = own == 3 || wei ? "提" : passed.get(seat).contains(card) ? "臭偎" : "偎";
+                String action = own == 3 || wei ? "提" : "偎";
                 pending.add(new Offer(seat, List.of(new Choice(action))));
                 g.turnSeat = seat;
                 return;

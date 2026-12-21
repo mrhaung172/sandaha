@@ -30,8 +30,8 @@
         </div>
         <transition name="ph-notice-fade">
           <div v-if="notice" :key="notice.key" class="ph-notice" :class="actionTone(notice.action)" role="status" aria-live="polite">
-            <span class="ph-notice-who">{{ notice.mine ? '你' : name(notice.seat) }}</span>
-            <strong class="ph-notice-act">{{ noticeLabel(notice) }}</strong>
+            <span class="ph-notice-who">{{ name(notice.seat) }}</span>
+            <strong class="ph-notice-act">{{ notice.action }}</strong>
             <span v-if="notice.cards.length" class="ph-notice-cards">
               <span v-for="(face, i) in notice.cards" :key="i" class="ph-mini"
                 :class="{ red: red(face), hidden: face < 0, 'group-gap': i > 0 && i % 3 === 0 && notice.action === '吃' }">
@@ -129,7 +129,7 @@
             </div>
             <div class="rd-line">
               <span v-for="(group, i) in p.winning" :key="i" class="ph-meld" :title="labels[group.kind]">
-                <span v-for="(face, j) in group.cards" :key="j" class="ph-mini" :class="{ red: red(face) }">{{ text(face) }}</span>
+                <span v-for="(face, j) in group.cards" :key="j" class="ph-mini" :class="{ red: red(face), hidden: face < 0 }">{{ text(face) }}</span>
               </span>
             </div>
           </template>
@@ -158,10 +158,9 @@ interface ActionNotice {
   seat: number
   action: string
   cards: number[]
-  mine: boolean
 }
 
-const NOTABLE_ACTIONS = new Set(['吃', '碰', '偎', '臭偎', '跑', '提', '起提', '胡'])
+const NOTABLE_ACTIONS = new Set(['吃', '碰', '偎', '跑', '提', '起提', '胡'])
 const QUAD_ACTIONS = new Set(['跑', '提', '起提'])
 
 const store = useGameStore()
@@ -186,7 +185,7 @@ const discardChoice = computed(() => p.value?.choices.findIndex(m => m.action ==
 const currentCard = computed(() => {
   const v = p.value
   if (!v || v.source < 0) return
-  if (v.face !== -1) return v.face // -2 为其他玩家不可见的暗偎
+  if (v.face !== -1) return v.face // -2 为自动偎落牌前的摸牌背面
   if (v.autoDraw) return v.discards[v.source].at(-1)
 })
 const rows = computed(() => room.seats.map(s => ({
@@ -197,12 +196,8 @@ const rows = computed(() => room.seats.map(s => ({
 function actionTone(action: string) {
   if (action === '吃') return 'tone-chi'
   if (action === '碰') return 'tone-peng'
-  if (action === '偎' || action === '臭偎') return 'tone-wei'
+  if (action === '偎') return 'tone-wei'
   return 'tone-quad'
-}
-function noticeLabel(n: ActionNotice) {
-  if (n.action === '偎' && !n.mine) return '暗偎'
-  return n.action
 }
 function clearNotice() {
   if (noticeTimer) { clearTimeout(noticeTimer); noticeTimer = null }
@@ -210,7 +205,7 @@ function clearNotice() {
 }
 function showNotice(seat: number, action: string, cards: number[], step: number) {
   if (noticeTimer) clearTimeout(noticeTimer)
-  notice.value = { key: step, seat, action, cards, mine: seat === room.yourSeat }
+  notice.value = { key: step, seat, action, cards }
   noticeTimer = setTimeout(() => {
     notice.value = null
     noticeTimer = null

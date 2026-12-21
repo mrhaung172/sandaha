@@ -63,7 +63,7 @@ class PaohuziRulesTest {
     }
 
     @Test
-    void concealedWeiNeverSendsTheFaceToTheOtherPlayers() {
+    void completedWeiShowsTopCardToAllPlayersAndKeepsTheRealCards() {
         var g = new GameEngine();
         var p = new PaohuziRound();
         g.startNewRound("P", 1, 0, 21, 1, p);
@@ -79,10 +79,42 @@ class PaohuziRulesTest {
         assertEquals("偎", p.pending.getFirst().choices().getFirst().action());
         assertEquals(-2, p.view(1).face());
         p.act(g, 0, 1, 0);
-        assertEquals(List.of(0,0,0), p.view(0).melds().getFirst().getFirst().cards());
-        assertEquals(List.of(-1,-1,-1), p.view(1).melds().getFirst().getFirst().cards());
-        assertEquals(List.of(0,0,0), p.view(0).lastCards());
-        assertEquals(List.of(-1,-1,-1), p.view(1).lastCards());
+        for (int seat = 0; seat < 4; seat++) {
+            var view = p.view(seat);
+            assertEquals(List.of(0, -1, -1), view.melds().getFirst().getFirst().cards());
+            assertEquals(List.of(0, -1, -1), view.lastCards());
+        }
+        assertEquals(List.of(0, 0, 0), p.melds.getFirst().getFirst().cards());
+        assertEquals(List.of(0, 0, 0), p.lastCards);
+        assertEquals(3, p.view(0).points());
+    }
+
+    @Test
+    void weiShowsFirstCardAtSettlementButScoresAllThreeRedCards() {
+        var g = new GameEngine();
+        var p = new PaohuziRound();
+        g.startNewRound("W", 1, 2, 21, 1, p);
+        g.hands.set(2, new ArrayList<>(List.of(0,0,0,1,1,1,6,6,6,9,9,9,11,11)));
+        p.pile.addFirst(11);
+        p.pending.clear();
+        p.pending.add(new PaohuziRound.Offer(2, List.of(new PaohuziRound.Choice("摸牌"))));
+        p.act(g, 2, p.step, 0);
+        p.act(g, 2, p.step, 0);
+        assertEquals("偎", p.lastAction);
+        for (int seat = 0; seat < 4; seat++) {
+            assertEquals(List.of(11, -1, -1), p.view(seat).lastCards());
+            assertEquals(List.of(11, -1, -1), p.view(seat).melds().get(2).getFirst().cards());
+        }
+        assertEquals(6, p.view(2).points());
+        p.act(g, 2, p.step, 0);
+        assertEquals(18, p.score.huxi());
+        assertEquals(12, p.score.reds());
+        assertEquals("大红", p.score.pattern());
+        for (int seat = 0; seat < 4; seat++) {
+            var shown = p.view(seat).winning();
+            assertEquals(List.of(11, -1, -1), shown.getFirst().cards());
+            assertEquals(List.of(0, 0, 0), shown.get(1).cards());
+        }
     }
 
     @Test
@@ -185,6 +217,28 @@ class PaohuziRulesTest {
         assertTrue(p.view(1).choices().isEmpty());
         assertEquals(0, p.view(1).source());
         assertTrue(p.melds.get(1).isEmpty());
+    }
+
+    @Test
+    void drawingTheSameCardAfterPassingPengStillMakesWei() {
+        var g = revealFive(false, false);
+        var p = g.paohuzi;
+        var choices = p.view(1).choices();
+        p.act(g, 1, p.step, choices.size() - 1);
+        assertTrue(p.passed.get(1).contains(4));
+        p.pile.addFirst(4);
+        p.act(g, 1, p.step, 0);
+        assertTrue(p.awaitingAuto());
+        assertEquals("偎", p.pending.getFirst().choices().getFirst().action());
+        assertEquals(-2, p.view(0).face());
+        p.act(g, 1, p.step, 0);
+        for (int seat = 0; seat < 4; seat++) {
+            var view = p.view(seat);
+            assertEquals("偎", view.lastAction());
+            assertEquals(List.of(4, -1, -1), view.lastCards());
+            assertEquals(new Meld(Kind.WEI, view.lastCards()), view.melds().get(1).getFirst());
+        }
+        assertEquals(3, p.view(1).points());
     }
 
     @Test

@@ -185,7 +185,7 @@
   font-size: 16px;
 }
 .ph-mini.hidden {
-  background: var(--ph-back);
+  background: repeating-linear-gradient(45deg, transparent 0 2px, rgb(255 255 255 / 12%) 2px 3px), var(--ph-back);
   border: 1px solid var(--ph-back-border);
 }
 .ph-tile.red, .ph-mini.red { color: var(--ph-red); }

@@ -1211,7 +1211,7 @@ public class RoomActor {
         if (actor < 0 || actor >= 4) return;
         Seat s = seats.get(actor);
         if (s == null) return;
-        // 摸牌及偎/臭偎/提/起提/跑都是规则必定动作，由服务端自动执行并留出看牌时间。
+        // 强制动作由服务端自动执行，并留出看牌时间。
         boolean draw = game.paohuzi != null && game.paohuzi.awaitingDraw();
         boolean autoStep = game.paohuzi != null && game.paohuzi.awaitingAuto();
         if (autoStep || s.robot || game.trustee[actor] == 1) {
