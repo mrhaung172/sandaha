@@ -14,7 +14,17 @@ export function drawPaohuzi(
   const tile = Math.max(20, short ? Math.min(54, w * 0.06, (h - 52) / 2.35) : Math.min(72, h * 0.15 - 13))
   const middle = h / 2 + (short ? 21 : 26)
   const deckWidth = Math.max(27, tile * 0.84)
-  const center = { x: (w - deckWidth) / 2, y: middle - tile * 0.8, w: deckWidth, h: tile * 1.6 }
+  // 小屏下给操作提示预留一行，牌墩位置不随提醒出现或消失而改变。
+  const unit = compact ? 15 : 21
+  const noticeY = short ? h - unit * 0.68 - 3 : Math.min(h * 0.28, 98)
+  const deckBottom = short ? noticeY - unit * 0.68 - 4 : h
+  const deckHeight = Math.max(24, Math.min(tile * 1.6, deckBottom - (compact ? 46 : 64)))
+  const center = {
+    x: (w - deckWidth) / 2,
+    y: Math.min(middle - deckHeight / 2, deckBottom - deckHeight),
+    w: deckWidth,
+    h: deckHeight
+  }
   art.sprite('stock' + p.remaining, center, (c, w, h) => {
     for (let i = 3; i >= 0; i--)
       rect(c, 1 + i, h * 0.03 + 3 - i, w - 6, h * 0.94 - 3, 2, '#0c2c25', i % 2 ? '#e7d7b1' : '#c99d41')
@@ -57,6 +67,23 @@ export function drawPaohuzi(
         art.tile(face, { x: x0 + j * (mw + 3), y: y0 + k * mw * 0.94, w: mw, h: mw * 0.92 }, false)
       )
     })
+
+    // 座位标记避开头像和倒计时。横屏较矮时，两侧座位上方留给弃牌。
+    const showing = i === p.source && (p.face !== -1 || !!destination)
+    const action = notice?.seat === i ? notice.action : showing ? (p.drawn ? '摸' : '出') : ''
+    if (action) {
+      let x = b.x + b.w / 2
+      let y = b.y - 15
+      if (top) {
+        x = b.x + b.w + 26
+        y = b.y + b.h / 2
+      } else if (!bottom && y < inset + size * 1.3 + 15) {
+        const offset = (mw + 3) * row.length + 28
+        x = left ? b.x + b.w + offset : b.x - offset
+        y = b.y + b.h / 2
+      }
+      art.pill(x, y, action, action === '摸' ? '#ffe393' : '#97eee0', compact ? 12 : 14)
+    }
   }
   const from = seats[p.source]
   if (from && (p.face !== -1 || destination)) {
@@ -66,16 +93,14 @@ export function drawPaohuzi(
     const dx = dir[0] * w * (short ? 0.11 : 0.15) - (short ? dir[1] * tile * 1.27 : 0)
     const dy = dir[1] * (short ? h * 0.02 : h * 0.33 - 23)
     const pos = { x: w / 2 + dx - tile / 2, y: middle + dy - tile * 0.965, w: tile, h: tile * 1.93 }
-    const card = art.tile(face, destination ?? pos)
+    // 无人接牌时也先绘制完整大牌，不能把角落的小牌纹理拉伸到桌心。
+    const card = art.tile(face, pos)
     const origin = p.drawn ? center : { x: from.x + from.w / 2, y: from.y + from.h / 2, w: tile * 0.6, h: tile }
     // 询问下一位时，桌上仍是同一张牌。
-    if (p.lastAction === '过') {
-      if (destination) animate(card, pos, destination, 0, 250)
-    } else {
-      animate(card, origin, pos)
-      if (destination) animate(card, pos, destination, 790, 250)
-    }
-    art.pill(from.x + 14, from.y + 7, p.drawn ? '摸' : '出', p.drawn ? '#ffe393' : '#87eabd', compact ? 11 : 13)
+    const passed = p.lastAction === '过'
+    if (!passed) animate(card, origin, pos)
+    // 落定后切回原尺寸的角牌，避免将长牌字形压扁。
+    if (destination) animate(card, pos, destination, passed ? 0 : 790, 250, art.tile(face, destination))
     if (!destination) {
       const x = pos.x + tile / 2 + dir[0] * (tile / 2 + 6)
       const y = pos.y + pos.h / 2 + dir[1] * (pos.h / 2 + 5)
@@ -92,16 +117,12 @@ export function drawPaohuzi(
     }
   }
   if (notice) {
-    const b = seats[notice.seat]
-    art.pill(b.x + 13, b.y + 6, notice.action, '#97eee0', 12)
-    const unit = compact ? 15 : 21
     const who = name(notice.seat).slice(0, 7) + ' ' + notice.action
     const len = who.length * (compact ? 12 : 14) + 20
     const x = (w - len - notice.cards.length * (unit + 2)) / 2
-    const y = short ? h - 16 : Math.min(h * 0.28, 98)
-    art.pill(x + len / 2, y, who, '#a1f3df', compact ? 12 : 14)
+    art.pill(x + len / 2, noticeY, who, '#a1f3df', compact ? 12 : 14)
     notice.cards.forEach((f, j) =>
-      art.tile(f, { x: x + len + j * (unit + 2), y: y - unit * 0.68, w: unit, h: unit * 1.36 })
+      art.tile(f, { x: x + len + j * (unit + 2), y: noticeY - unit * 0.68, w: unit, h: unit * 1.36 })
     )
   }
 }

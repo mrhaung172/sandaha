@@ -4,6 +4,7 @@ export const screenState = observable({
   fullscreen: false,
   width: 0,
   height: 0,
+  pixelRatio: 1,
   coarse: false,
   get phone() {
     return Math.min(this.width, this.height) <= 640 && this.coarse
@@ -21,6 +22,7 @@ export const screenState = observable({
     this.fullscreen = !!document.fullscreenElement || !!(document as any).webkitFullscreenElement
     this.width = window.innerWidth
     this.height = window.innerHeight
+    this.pixelRatio = window.devicePixelRatio || 1
     this.coarse = window.matchMedia('(pointer: coarse)').matches
   }
 })

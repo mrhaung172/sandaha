@@ -19,7 +19,13 @@ try {
     [390, 844]
   ]) {
     const mobile = width < 1000
-    const p = await browser.newPage({ viewport: { width, height }, isMobile: mobile, hasTouch: mobile })
+    const deviceScaleFactor = height > width ? 3 : mobile ? 1 : 2
+    const p = await browser.newPage({
+      viewport: { width, height },
+      deviceScaleFactor,
+      isMobile: mobile,
+      hasTouch: mobile
+    })
     p.setDefaultTimeout(10000)
     p.on('pageerror', (e) => errors.push(e.message))
     p.on('console', (e) => {
@@ -30,6 +36,14 @@ try {
       await p.goto(url + '?mock=' + scene)
       await p.waitForSelector('canvas[data-renderer]')
       assert.equal(await p.locator('canvas').count(), 1)
+      assert.ok(
+        await p.locator('.game-board').evaluate(
+          (canvas) =>
+            canvas.width === Math.round(canvas.clientWidth * devicePixelRatio) &&
+            canvas.height === Math.round(canvas.clientHeight * devicePixelRatio)
+        ),
+        '牌桌画布应按屏幕实际像素密度渲染'
+      )
       await p.evaluate(async () => {
         const { ws } = await import('/src/api/ws.ts')
         window.sent = []

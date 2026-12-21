@@ -53,13 +53,21 @@ function gradient(c: Brush, w: number, h: number, stops: string[]) {
 
 // 每张牌是一枚独立的 Pixi 精灵。只在纹理缺失时用离屏画布排版字形、边框和花色。
 export class Art {
+  resolution = 1
   private textures = new Map<string, Texture>()
   private live = new Set<string>()
   private index = 0
   readonly layer = new Container()
 
-  sprite(key: string, b: Box, paint: Paint, scale = 2) {
-    const id = key + '@' + b.w + 'x' + b.h
+  // 静止帧的纹理和精灵逐物理像素对齐，避免字形在相邻像素之间再次插值。
+  place(item: Sprite, b: Box) {
+    const r = this.resolution
+    item.position.set(Math.round(b.x * r) / r, Math.round(b.y * r) / r)
+    item.width = Math.round(b.w * r) / r
+    item.height = Math.round(b.h * r) / r
+  }
+  sprite(key: string, b: Box, paint: Paint, scale = this.resolution) {
+    const id = key + '@' + b.w + 'x' + b.h + ':' + scale
     let texture = this.textures.get(id)
     if (!texture) {
       const canvas = document.createElement('canvas')
@@ -76,9 +84,7 @@ export class Art {
     const item = sprite ?? this.layer.addChild(new Sprite(texture))
     item.texture = texture
     item.visible = true
-    item.position.set(b.x, b.y)
-    item.width = b.w
-    item.height = b.h
+    this.place(item, b)
     item.alpha = 1
     item.label = key
     return item

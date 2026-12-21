@@ -108,9 +108,10 @@ export class Session {
           return
         }
         const a = p.lastAction
+        clearTimeout(timer)
+        this.notice = null
         if (notices.includes(a)) {
           this.notice = { action: a, seat: p.lastSeat, step: p.step, cards: p.lastCards ?? [] }
-          clearTimeout(timer)
           timer = setTimeout(() => {
             this.notice = null
           }, 2600)

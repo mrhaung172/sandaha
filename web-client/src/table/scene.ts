@@ -1,6 +1,7 @@
 import { Application, Graphics, type Sprite } from 'pixi.js'
 import { autorun } from 'mobx'
 import { store } from '../stores/game'
+import { screenState } from '../game/fullscreen'
 import { ws } from '../api/ws'
 import { gameDef, seatSides, type SeatSide } from '../games/registry'
 import { Art, label, rect } from './art'
@@ -17,7 +18,7 @@ export type Stage = {
   compact: boolean
   seats: Box[]
   side: (seat: number) => SeatSide
-  animate: (item: Sprite, from: Box, to: Box, delay?: number, duration?: number) => void
+  animate: (item: Sprite, from: Box, to: Box, delay?: number, duration?: number, landed?: Sprite) => void
 }
 
 function seat(art: Art, i: number, side: SeatSide, w: number, h: number, field: number, active: boolean) {
@@ -43,26 +44,30 @@ function seat(art: Art, i: number, side: SeatSide, w: number, h: number, field: 
     rect(c, 5, 5, size, size, cx, '#1c493e', '#ae8a49')
     label(c, nick.slice(0, 1), cx, cx + 1, size * 0.47, '#f5de9b')
     if (marker) {
-      rect(c, h - 15, h - 16, 16, 15, 4, '#b62521', '#ffd77b')
-      label(c, '庄', h - 7, h - 8, 11, '#fff5cd')
+      rect(c, w - 19, h - 17, 16, 15, 4, '#b62521', '#ffd77b')
+      label(c, '庄', w - 11, h - 9, 11, '#fff5cd')
     }
-    const left = h + 4
-    const right = w - (flag ? 27 : 9)
+    const left = h + (compact ? 1 : 4)
+    const right = w - (flag ? (compact ? 23 : 27) : 9)
     c.font = 'bold ' + (compact ? 11 : 14) + 'px "Microsoft YaHei",sans-serif'
     let value = nick
     while (value.length > 1 && c.measureText(value).width > right - left) value = value.slice(0, -1)
     label(c, value, left + (right - left) / 2, h * 0.34, compact ? 11 : 14, '#fff9e5', undefined, right - left)
-    if (flag) label(c, flag, w - 16, h * 0.34, 10, flag === '托' ? '#ffbd68' : '#b2bbff', undefined, 20)
+    if (flag) {
+      const color = flag === '托' ? '#ffbd68' : '#b2bbff'
+      label(c, flag, w - (compact ? 13 : 16), h * 0.34, 10, color, undefined, compact ? 16 : 20)
+    }
     const scoreText = (score > 0 ? '+' : '') + score
+    const scoreRight = w - (marker ? 21 : 8)
     label(
       c,
       (count ? count + '张  ' : '') + scoreText,
-      (left + w - 8) / 2,
+      (left + scoreRight) / 2,
       h * 0.7,
       compact ? 10 : 12,
       score > 0 ? '#79e9b4' : score < 0 ? '#ff9d97' : '#d3ded5',
       undefined,
-      w - left - 7
+      scoreRight - left
     )
   })
   return b
@@ -77,16 +82,26 @@ export function mountScene(app: Application, session: Session) {
     start = 0
   let frames: Array<(elapsed: number) => boolean> = []
   const reduced = window.matchMedia('(prefers-reduced-motion: reduce)')
-  const animate: Stage['animate'] = (item, from, to, delay = 0, duration = 230) => {
-    if (reduced.matches) return
-    frames.push((time) => {
+  const animate: Stage['animate'] = (item, from, to, delay = 0, duration = 230, landed) => {
+    if (landed) landed.visible = false
+    function frame(time: number) {
       if (time < delay) return true
-      const t = 1 - Math.pow(1 - Math.min(1, Math.max(0, (time - delay) / duration)), 3)
-      item.position.set(from.x + (to.x - from.x) * t, from.y + (to.y - from.y) * t)
-      item.width = from.w + (to.w - from.w) * t
-      item.height = from.h + (to.h - from.h) * t
+      if (landed && time >= delay + duration) {
+        item.visible = false
+        landed.visible = true
+        return false
+      }
+      const t = 1 - Math.pow(1 - Math.min(1, (time - delay) / duration), 3)
+      art.place(item, {
+        x: from.x + (to.x - from.x) * t,
+        y: from.y + (to.y - from.y) * t,
+        w: from.w + (to.w - from.w) * t,
+        h: from.h + (to.h - from.h) * t
+      })
       return t < 1
-    })
+    }
+    if (reduced.matches) frame(delay + duration)
+    else frames.push(frame)
   }
   function tick() {
     const elapsed = performance.now() - start
@@ -113,7 +128,15 @@ export function mountScene(app: Application, session: Session) {
   const draw = () => {
     const { width: w, height: h, hand, field, actor, drag } = session
     if (w < 1 || h < 1) return
-    if (app.screen.width !== w || app.screen.height !== h) app.renderer.resize(w, h)
+    const r = screenState.pixelRatio
+    if (
+      app.canvas.width !== Math.round(w * r) ||
+      app.canvas.height !== Math.round(h * r) ||
+      app.renderer.resolution !== r
+    ) {
+      app.renderer.resize(w, h, r)
+    }
+    art.resolution = r
     cancelAnimationFrame(raf)
     const key = [game.gameId, game.phase, game.paohuzi?.step, store.ui.playTick].join('/')
     if (key !== stamp) {

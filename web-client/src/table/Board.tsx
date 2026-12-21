@@ -25,7 +25,7 @@ export const Board = observer(function Board({ session: s }: { session: Session 
         backgroundAlpha: 0,
         autoStart: false,
         autoDensity: true,
-        resolution: Math.min(2, window.devicePixelRatio || 1),
+        resolution: screenState.pixelRatio,
         antialias: true
       })
       if (left) {
