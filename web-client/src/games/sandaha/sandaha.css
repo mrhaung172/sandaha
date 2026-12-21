@@ -168,7 +168,7 @@
 .th-seat { width: 40px; flex: 0 0 auto; font-size: 11px; color: #cfd8d3; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 
 /* ---------- 响应式 ---------- */
-@media (max-width: 640px) {
+@container board (max-width: 640px) and (orientation: portrait) {
   .sd-hud { width: 100%; justify-content: space-between; padding: 4px 8px; border-radius: var(--r-md); background: rgba(255, 255, 255, 0.04); }
   .sd-progress { flex: 1; max-width: 180px; }
   .play-slot.slot-top { top: 62px; }
@@ -180,7 +180,7 @@
   .trump-btn { min-width: 52px; padding: 5px 6px; }
 }
 
-@media (max-height: 500px) and (orientation: landscape) {
+@container board (max-height: 500px) and (orientation: landscape) {
   .sd-hud { gap: 10px; padding: 0; }
   .sd-trump { height: 26px; }
   .sd-trump b { font-size: 16px; }
@@ -194,4 +194,13 @@
   .stepper button { width: 30px; height: 30px; }
   .trump-btn { flex-direction: row; gap: 4px; padding: 4px 8px; }
   .trump-btn b { font-size: 17px; }
+}
+
+@container board (max-width: 640px) and (orientation: landscape) {
+  .sd-hud { gap: 6px; }
+  .sd-progress { width: 92px; }
+  .trump-btn { min-width: 48px; padding-inline: 4px; }
+  .action-bar:has(.trump-btn) .ab-text { display: none; }
+  .play-slot.slot-left { left: 22%; }
+  .play-slot.slot-right { right: 22%; }
 }

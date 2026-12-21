@@ -7,7 +7,7 @@
     "dev": "vite",
     "build": "vite build",
     "preview": "vite preview",
-    "test": "node --experimental-strip-types --test tests/sandaha.test.mjs",
+    "test": "node --experimental-strip-types --test tests/sandaha.test.mjs tests/paohuzi-hand.test.mjs tests/table-orientation.test.mjs tests/theme-settings.test.mjs",
     "typecheck": "vue-tsc --noEmit"
   },
   "dependencies": {

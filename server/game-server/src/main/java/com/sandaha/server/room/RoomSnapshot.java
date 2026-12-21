@@ -9,6 +9,8 @@ public class RoomSnapshot {
     public String roomId;
     public String roomCode;
     public String ruleProfileId = "hunan_standard";
+    public String gameType = "sandaha";
+    public boolean redBlack = true;
     public String status;
     public long ownerUserId;
     public int ownerSeat;

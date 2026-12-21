@@ -101,7 +101,7 @@
 
 .lobby-grid { display: grid; grid-template-columns: minmax(0, 5fr) minmax(0, 6fr); gap: var(--sp-4); align-items: start; }
 .lobby-start, .lobby-rooms { padding: var(--sp-4) var(--sp-5); display: flex; flex-direction: column; gap: var(--sp-4); }
-.ls-row { display: flex; align-items: center; gap: var(--sp-3); }
+.ls-row { display: flex; align-items: center; flex-wrap: wrap; gap: var(--sp-3); }
 .ls-label { font-size: var(--fs-sm); color: var(--c-muted); }
 .ls-actions { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
 .ls-actions .btn-lg { border-radius: var(--r-md); min-height: 50px; }

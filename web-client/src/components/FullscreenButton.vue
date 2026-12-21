@@ -32,7 +32,7 @@ async function onClick() {
   }
   const ok = await enterLandscapeFullscreen()
   if (!ok) {
-    // iPhone Safari 等不支持整页全屏/方向锁定：提示关闭系统竖屏锁定后旋转手机；竖屏布局仍可正常游戏
+    // 大厅允许手动请求横屏，牌桌会自行适配方向。
     store.toast('当前浏览器不支持自动横屏，请关闭系统竖屏锁定后旋转手机', 'info', 3200)
   }
 }

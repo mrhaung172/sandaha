@@ -2,7 +2,7 @@
   <div class="modal-mask result-mask">
     <div class="modal surface result-modal" :class="win ? 'win' : 'lose'">
       <div class="result-head">
-        <span class="result-flag">{{ win ? '胜利' : '惜败' }}</span>
+        <span class="result-flag">{{ flag || (win ? '胜利' : '惜败') }}</span>
         <h2 class="result-title">{{ title }}</h2>
         <div v-if="$slots.summary" class="result-summary"><slot name="summary" /></div>
       </div>
@@ -40,6 +40,6 @@ export interface ResultRow {
   robot?: boolean
 }
 
-defineProps<{ win: boolean; title: string; rows: ResultRow[] }>()
+defineProps<{ win: boolean; flag?: string; title: string; rows: ResultRow[] }>()
 const store = useGameStore()
 </script>

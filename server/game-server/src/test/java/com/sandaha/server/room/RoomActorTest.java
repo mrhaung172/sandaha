@@ -3,6 +3,7 @@ package com.sandaha.server.room;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.sandaha.common.GameEngine;
 import com.sandaha.common.GamePhase;
+import com.sandaha.common.paohuzi.PaohuziRound;
 import com.sandaha.server.config.AppConfig;
 import com.sandaha.server.config.AppProperties;
 import com.sandaha.server.persist.PersistQueue;
@@ -49,6 +50,62 @@ class RoomActorTest {
         state.game.startNewRound("G", 1, 0, 4, 10); // 0 号位恰有 7 张常主
         room.restore(state);
         return state.game;
+    }
+
+    @Test
+    void paohuziRoundRestoresPrivateChoicesAndRoomRules() throws Exception {
+        room.gameType = "paohuzi";
+        assertThat(room.summary()).containsEntry("redBlack", true);
+        room.redBlack = false;
+        for (int user = 1; user <= 4; user++) room.addSeat(user, "P" + user, false, null);
+        room.startIfReady(0, -1, true);
+        var before = mapper.readValue(mapper.writeValueAsBytes(room.buildSnapshotObject()), RoomSnapshot.class);
+        assertThat(before.gameType).isEqualTo("paohuzi");
+        assertThat(before.redBlack).isFalse();
+        var g = before.game;
+        int actor = g.turnSeat;
+        for (long user = 1; user <= 4; user++) {
+            var snapshot = snapshots.get(user);
+            assertThat(snapshot).containsEntry("redBlack", false).doesNotContainKeys("bottom", "pile", "hands");
+            var view = (PaohuziRound.View) snapshot.get("paohuzi");
+            assertThat(view.remaining()).isEqualTo(23);
+            assertThat(view.choices().isEmpty()).isEqualTo(user - 1 != actor);
+        }
+        room.handlePaohuzi(actor + 1L, g.gameId, 0, 0, 1);
+        when(jdbc.queryForList(anyString(), eq(g.gameId), eq(1))).thenReturn(List.of(Map.of(
+                "event_seq", 2L, "event_type", "PAOHUZI_ACTION",
+                "payload", mapper.writeValueAsBytes(Map.of("seat", actor, "step", 0, "choice", 0)))));
+        recovery.replayAfterSnapshot(before);
+        assertThat(g.paohuzi.step).isOne();
+        assertThat(g.paohuzi.redBlack).isFalse();
+        assertThat(g.hands).isEqualTo(room.buildSnapshotObject().game.hands);
+        assertThat(g.paohuzi.view(actor)).isEqualTo(room.buildSnapshotObject().game.paohuzi.view(actor));
+    }
+
+    @Test
+    void paohuziRestoresCombinedOfferAndReservedEat() throws Exception {
+        var game = restoreRound();
+        room.gameType = "paohuzi";
+        var p = new PaohuziRound();
+        // 1 号位翻伍时，2 号位可碰可吃，翻牌者也能吃。
+        game.startNewRound("P", 1, 0, 13, 1, p);
+        while (p.step < 11) p.act(game, game.turnSeat, p.step, p.autoChoice(game));
+        var before = mapper.readValue(mapper.writeValueAsBytes(room.buildSnapshotObject()), RoomSnapshot.class);
+        var choices = before.game.paohuzi.view(2).choices();
+        assertThat(choices).extracting(PaohuziRound.Choice::action).containsExactly("碰", "吃", "过");
+        when(jdbc.queryForList(anyString(), eq("P"), eq(0))).thenReturn(List.of(Map.of(
+                "event_seq", 1L, "event_type", "PAOHUZI_ACTION",
+                "payload", mapper.writeValueAsBytes(Map.of("seat", 2, "step", 11, "choice", 1)))));
+        recovery.replayAfterSnapshot(before);
+        var resumed = mapper.readValue(mapper.writeValueAsBytes(before), RoomSnapshot.class).game;
+        var phz = resumed.paohuzi;
+        assertThat(resumed.turnSeat).isEqualTo(1);
+        assertThat(phz.view(2).choices()).isEmpty();
+        assertThat(phz.reservedEat).isEqualTo(choices.get(1));
+        phz.act(resumed, 1, phz.step, phz.view(1).choices().size() - 1);
+        assertThat(phz.reservedEat).isNull();
+        assertThat(resumed.turnSeat).isEqualTo(2);
+        assertThat(phz.view(2).choices()).extracting(PaohuziRound.Choice::action).containsOnly("出牌");
     }
 
     @Test

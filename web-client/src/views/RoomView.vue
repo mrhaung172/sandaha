@@ -3,7 +3,7 @@
     <header class="page-top">
       <button class="btn-text" @click="onLeave">← 离开房间</button>
       <span class="room-title">
-        <b class="brand-mark">{{ game.name }}</b>
+        <b class="brand-mark">{{ game.name }}<template v-if="game.id === 'paohuzi'"> · {{ store.room.redBlack ? '带红黑' : '不带红黑' }}</template></b>
         <span class="muted">底注 {{ store.room.baseStake }} · {{ store.room.fillAi ? '空位 AI 补齐' : `满 ${game.players} 人开局` }}</span>
       </span>
       <FullscreenButton class="btn-sm" />
@@ -16,7 +16,7 @@
           <b class="num">{{ store.room.roomCode }}</b>
           <i>{{ copied ? '已复制' : '复制' }}</i>
         </button>
-        <p class="muted">好友在大厅输入房间号即可加入</p>
+        <p class="muted">点击复制，发给好友加入</p>
       </section>
 
       <section class="room-seats" :style="{ '--n': game.players }">
@@ -46,7 +46,7 @@
           </template>
           <template v-else>
             <span class="rs-plus">+</span>
-            <span class="muted">{{ store.room.fillAi ? '空位 · 开局时 AI 补齐' : '等待加入' }}</span>
+            <span class="muted">{{ store.room.fillAi ? 'AI 补位' : '等待加入' }}</span>
           </template>
         </div>
       </section>
@@ -127,9 +127,9 @@ const statusText = computed(() => {
   const list = store.room.seats
   if (!store.room.fillAi && !isFull.value) return `还差 ${n - list.length} 人`
   if (notReady.value.length) return `等待 ${notReady.value.map((s) => s.nickname).join('、')} 准备`
-  if (!store.isRoomOwner) return mySeat.value?.ready ? '已准备，等待房主开始' : '准备好了就点“准备”'
-  if (!isFull.value) return `${list.length}/${n} 人，空位将由 AI 补齐`
-  return '人齐了，可以开始'
+  if (!store.isRoomOwner) return mySeat.value?.ready ? '等待房主开局' : '请准备'
+  if (!isFull.value) return `${list.length}/${n} 人 · 空位 AI 补齐`
+  return '全员就绪'
 })
 
 function initial(s: SeatInfo) {

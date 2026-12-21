@@ -152,8 +152,8 @@ public class DbPersistWriter {
 
     private void applySettle(SettleData s) {
         jdbc.update("INSERT INTO t_room (room_id, room_code, rule_profile_id, rule_profile_version, base_stake, owner_id, status, created_at, finished_at) " +
-                        "VALUES (?,?, 'hunan_standard', 1, ?, ?, 'FINISHED', CURRENT_TIMESTAMP, CURRENT_TIMESTAMP) ON CONFLICT (room_id) DO NOTHING",
-                s.roomId, s.roomCode, s.baseStake, s.ownerUserId);
+                        "VALUES (?,?,?, 1, ?, ?, 'FINISHED', CURRENT_TIMESTAMP, CURRENT_TIMESTAMP) ON CONFLICT (room_id) DO NOTHING",
+                s.roomId, s.roomCode, s.ruleProfileId, s.baseStake, s.ownerUserId);
         String recSql = "INSERT INTO t_game_record (game_id, room_id, round_no, seat, user_id, nickname, is_dealer, is_surrender, bid_score, trump, " +
                 "xian_score, undercut_mult, bottom_points, grade, coin_delta, duration_ms) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?) " +
                 "ON CONFLICT (game_id, seat) DO NOTHING";

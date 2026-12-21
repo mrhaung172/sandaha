@@ -147,6 +147,8 @@ public class GameWebSocketHandler extends TextWebSocketHandler {
         long uid = us.userId;
         switch (cmd) {
             case Protocol.CREATE_ROOM -> {
+                String gameType = str(data, "gameType", "sandaha");
+                if (!gameType.equals("sandaha") && !gameType.equals("paohuzi")) throw new RuleException(20005, "玩法暂未开放");
                 // 一个人可自由进出多个房间：若还在其他等待/已结束房间，先自动退出旧房间
                 if (us.roomId != null && !us.roomId.isBlank()) {
                     RoomActor old = roomManager.get(us.roomId);
@@ -166,7 +168,8 @@ public class GameWebSocketHandler extends TextWebSocketHandler {
                 boolean autoStart = boolVal(data, "autoStart", aiSeats >= 3);
                 UserService.User user = userService.findById(uid);
                 if (user == null) throw new RuleException(10001, "用户不存在，请重新登录");
-                RoomActor room = roomManager.createRoom(user, baseStake, aiSeats, aiLevel, fillAi);
+                RoomActor room = roomManager.createRoom(user, baseStake, aiSeats, aiLevel, fillAi, gameType,
+                        boolVal(data, "redBlack", true));
                 us.roomId = room.roomId;
                 sendAck(us, seq);
                 room.onUserOnline(uid);
@@ -255,6 +258,8 @@ public class GameWebSocketHandler extends TextWebSocketHandler {
                 RoomActor room = requireRoom(us, data);
                 room.handlePlay(uid, toIntList(data.get("cardIds")), seq);
             }
+            case Protocol.PAOHUZI_ACTION -> requireRoom(us, data).handlePaohuzi(uid,
+                    str(data, "gameId", ""), intVal(data, "step", -1), intVal(data, "choice", -1), seq);
             case Protocol.SURRENDER -> {
                 RoomActor room = requireRoom(us, data);
                 room.handleSurrender(uid, seq);

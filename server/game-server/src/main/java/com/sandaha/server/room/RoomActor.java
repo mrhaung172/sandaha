@@ -11,6 +11,7 @@ import com.sandaha.common.RuleException;
 import com.sandaha.common.SettlementResult;
 import com.sandaha.common.TrickHistory;
 import com.sandaha.common.TrickPlay;
+import com.sandaha.common.paohuzi.PaohuziRound;
 import com.sandaha.server.ai.AiPlayer;
 import com.sandaha.server.config.AppProperties;
 import com.sandaha.server.persist.EventData;
@@ -54,7 +55,13 @@ public class RoomActor {
     public final String roomId;
     public final String roomCode;
     public final int baseStake;
-    public final String ruleProfileId = "hunan_standard";
+    String gameType = "sandaha";
+    boolean redBlack = true;
+
+    private String ruleProfileId() {
+        if (gameType.equals("paohuzi")) return redBlack ? "paohuzi_red_black" : "paohuzi_plain";
+        return "hunan_standard";
+    }
     private boolean fillAi = true; // 开局时空位是否由 AI 补齐
     private String aiLevel = "L1";
 
@@ -218,6 +225,7 @@ public class RoomActor {
         }
         return Maps.map(
                 "roomId", roomId, "roomCode", roomCode, "baseStake", baseStake,
+                "gameType", gameType, "redBlack", redBlack,
                 "status", status, "roundNo", roundNo, "ownerSeat", ownerSeat,
                 "ownerUserId", ownerUserId, "owner", getOwnerNickname(), "fillAi", fillAi,
                 "humans", humanCount(), "total", joinedCount(),
@@ -225,6 +233,8 @@ public class RoomActor {
     }
 
     public void restore(RoomSnapshot snap) {
+        this.gameType = snap.gameType;
+        this.redBlack = snap.redBlack;
         this.ownerSeat = snap.ownerSeat;
         this.ownerUserId = snap.ownerUserId;
         this.roundNo = snap.roundNo;
@@ -256,7 +266,9 @@ public class RoomActor {
         RoomSnapshot rs = new RoomSnapshot();
         rs.roomId = roomId;
         rs.roomCode = roomCode;
-        rs.ruleProfileId = ruleProfileId;
+        rs.ruleProfileId = ruleProfileId();
+        rs.gameType = gameType;
+        rs.redBlack = redBlack;
         rs.status = status;
         rs.ownerUserId = ownerUserId;
         rs.ownerSeat = ownerSeat;
@@ -349,7 +361,8 @@ public class RoomActor {
     private Map<String, Object> roomStateBase(int yourSeat) {
         Map<String, Object> m = Maps.map(
                 "roomId", roomId, "roomCode", roomCode, "baseStake", baseStake,
-                "ruleProfileId", ruleProfileId, "ownerSeat", ownerSeat, "ownerUserId", ownerUserId,
+                "ruleProfileId", ruleProfileId(), "gameType", gameType, "redBlack", redBlack,
+                "ownerSeat", ownerSeat, "ownerUserId", ownerUserId,
                 "fillAi", fillAi, "roundNo", roundNo, "status", status, "yourSeat", yourSeat, "seats", seatsList());
         return m;
     }
@@ -378,6 +391,21 @@ public class RoomActor {
         m.put("phase", game.phase.name());
         m.put("gameId", game.gameId);
         m.put("dealerSeat", game.dealerSeat);
+        m.put("hand", new ArrayList<>(game.hands.get(seatIdx)));
+        m.put("handCounts", handCounts());
+        m.put("turnSeat", game.turnSeat);
+        m.put("deadline", deadline);
+        m.put("trustee", game.trustee);
+        m.put("online", onlineArray());
+        if (game.settlement != null) {
+            m.put("settlement", game.settlement);
+            m.put("nextFirstBidSeat", game.settlement.nextFirstBidSeat);
+        }
+        if (game.paohuzi != null) {
+            m.put("paohuzi", game.paohuzi.view(seatIdx));
+            sessions.send(s.userId, Protocol.GAME_SNAPSHOT, roomId, m);
+            return;
+        }
         m.put("bidScore", game.bidScore);
         m.put("firstBidSeat", game.firstBidSeat);
         m.put("currentLowest", game.currentLowest);
@@ -387,8 +415,6 @@ public class RoomActor {
         }
         m.put("bidActions", game.bidActions);
         putIfNotNull(m, "trump", game.trump);
-        m.put("hand", new ArrayList<>(game.hands.get(seatIdx)));
-        m.put("handCounts", handCounts());
         // 收底后是庄家拿到的底牌，扣底后是庄家实际扣下的 8 张。只发给庄家本人。
         if (seatIdx == game.dealerSeat) {
             m.put("bottom", new ArrayList<>(game.bottom));
@@ -401,10 +427,6 @@ public class RoomActor {
         }
         m.put("currentTrick", trick);
         m.put("trickNo", game.trickNo);
-        m.put("turnSeat", game.turnSeat);
-        m.put("deadline", deadline);
-        m.put("trustee", game.trustee);
-        m.put("online", onlineArray());
         m.put("xianTrickPoints", game.xianTrickPoints);
         m.put("zhuangTrickPoints", game.zhuangTrickPoints);
         m.put("firstPlayDone", game.firstPlayDone);
@@ -421,10 +443,6 @@ public class RoomActor {
             m.put("mandatory", hint.mandatory());
             m.put("leadGroup", leadNow != null && leadNow.pattern != null ? leadNow.pattern.group : -1);
             m.put("mustPlayCount", leadNow != null ? leadNow.cardIds.size() : 0);
-        }
-        if (game.settlement != null) {
-            m.put("settlement", game.settlement);
-            m.put("nextFirstBidSeat", game.settlement.nextFirstBidSeat);
         }
         m.put("surrender", game.surrender);
         sessions.send(s.userId, Protocol.GAME_SNAPSHOT, roomId, m);
@@ -578,18 +596,33 @@ public class RoomActor {
                 + Integer.toString(ThreadLocalRandom.current().nextInt(1296), 36) + "R" + roundNo;
         long seed = SECURE.nextLong();
         GameEngine ng = new GameEngine();
-        ng.startNewRound(gid, roundNo, fbs, seed, baseStake);
+        PaohuziRound phz = null;
+        if (gameType.equals("paohuzi")) {
+            phz = new PaohuziRound();
+            phz.redBlack = redBlack;
+        }
+        ng.startNewRound(gid, roundNo, fbs, seed, baseStake, phz);
         this.game = ng;
         this.status = "PLAYING";
         this.eventSeq = 0;
         this.firstBidSeat = fbs;
         this.lastRoundStartedAt = System.currentTimeMillis();
         this.lastActiveAt = System.currentTimeMillis();
-        this.deadline = System.currentTimeMillis() + props.getTimers().getBidSec() * 1000L;
+        this.deadline = System.currentTimeMillis() + phaseSec() * 1000L;
 
-        recordCritical("DEAL", Maps.map("seed", seed, "firstBidSeat", fbs, "roundNo", roundNo), false);
+        recordCritical("DEAL", Maps.map("seed", seed, "firstBidSeat", fbs, "roundNo", roundNo,
+                "gameType", gameType, "redBlack", redBlack), false);
 
         sendRoomStateToAll();
+        if (phz != null) {
+            for (Seat st : seats) {
+                if (!st.robot && !st.online) scheduleOfflineTrustee(st.seat);
+                sendGameSnapshot(st.seat);
+            }
+            if (reqUserId > 0) sendAck(reqUserId, reqSeq);
+            scheduleTurn();
+            return;
+        }
         broadcast(Protocol.GAME_START, Maps.map("roundNo", roundNo, "firstBidSeat", fbs,
                 "baseStake", baseStake, "roomCode", roomCode, "gameId", gid, "seats", seatsList()));
         for (int s = 0; s < 4; s++) {
@@ -757,7 +790,34 @@ public class RoomActor {
         scheduleTurn();
     }
 
-    // ====================== 出牌 ======================
+    public void handlePaohuzi(long userId, String gameId, int step, int choice, int reqSeq) {
+        submit(() -> {
+            int seat = seatOfUser(userId);
+            if (seat < 0 || game == null || game.paohuzi == null || !game.gameId.equals(gameId)) {
+                sendError(userId, reqSeq, 20005, "当前不是这局跑胡子");
+                return;
+            }
+            try {
+                doPaohuzi(seat, step, choice, false);
+                sendAck(userId, reqSeq);
+            } catch (RuleException e) {
+                sendError(userId, reqSeq, e.getCode(), e.getMessage());
+            }
+        });
+    }
+
+    private void doPaohuzi(int seat, int step, int choice, boolean auto) {
+        game.paohuzi.act(game, seat, step, choice);
+        lastActiveAt = System.currentTimeMillis();
+        if (!auto) game.lastActionAt[seat] = lastActiveAt;
+        recordEvent("PAOHUZI_ACTION", Maps.map("seat", seat, "step", step, "choice", choice), auto);
+        if (game.phase == GamePhase.FINISHED) finalizeGame();
+        else deadline = lastActiveAt + phaseSec() * 1000L;
+        for (Seat st : seats) sendGameSnapshot(st.seat);
+        scheduleTurn();
+    }
+
+    // ====================== 三打哈出牌 ======================
 
     public void handlePlay(long userId, List<Integer> cardIds, int reqSeq) {
         submit(() -> {
@@ -888,6 +948,7 @@ public class RoomActor {
     private SettleData buildSettleData() {
         SettlementResult r = game.settlement;
         SettleData sd = new SettleData();
+        sd.ruleProfileId = ruleProfileId();
         sd.gameId = game.gameId;
         sd.roomId = roomId;
         sd.roomCode = roomCode;
@@ -1288,6 +1349,10 @@ public class RoomActor {
                     doBury(actor, cards, true, null, -1);
                 }
                 case PLAYING -> {
+                    if (game.paohuzi != null) {
+                        doPaohuzi(actor, game.paohuzi.step, game.paohuzi.autoChoice(game), true);
+                        return;
+                    }
                     List<Integer> cards = AiPlayer.choosePlay(game, actor);
                     doPlay(actor, cards, true, null, -1);
                 }
@@ -1315,6 +1380,10 @@ public class RoomActor {
                     doBury(actor, new ArrayList<>(h.subList(0, 8)), true, null, -1);
                 }
                 case PLAYING -> {
+                    if (game.paohuzi != null) {
+                        doPaohuzi(actor, game.paohuzi.step, 0, true);
+                        return;
+                    }
                     List<Integer> h = game.hands.get(actor);
                     if (game.currentTrick.isEmpty()) {
                         doPlay(actor, List.of(h.get(0)), true, null, -1);
@@ -1404,7 +1473,7 @@ public class RoomActor {
     }
 
     private void sendLegalHint(int seatIdx) {
-        if (game == null || game.phase != GamePhase.PLAYING || game.turnSeat != seatIdx) return;
+        if (game == null || game.paohuzi != null || game.phase != GamePhase.PLAYING || game.turnSeat != seatIdx) return;
         Seat st = seats.get(seatIdx);
         if (st == null || st.robot) return;
         MoveValidator.FollowHint hint = computeHint(seatIdx);

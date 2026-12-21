@@ -3,11 +3,12 @@
  * 方便在浏览器里逐个检查大厅/房间/牌桌各状态的布局与交互。
  * 仅在 `import.meta.env.DEV` 下生效，生产构建会被 tree-shake。
  *
- * scene: lobby | room | bidding | declare | bury | playing | follow | waiting | result
+ * scene: lobby | room | bidding | declare | bury | playing | follow | waiting | result | paohuzi
  */
 import { ws } from '../api/ws'
 import { sortHand } from '../data/cards'
 import { useGameStore } from '../stores/game'
+import { normalizeSettings, settings } from '../game/settings'
 
 export function mockScene(): string {
   if (!import.meta.env.DEV) return ''
@@ -29,6 +30,14 @@ function shuffled(seed: number): number[] {
 }
 
 export function applyMock(scene: string) {
+  const q = new URLSearchParams(location.search)
+  const override: Record<string, string> = {}
+  if (q.get('table')) override.tableTheme = q.get('table')!
+  if (q.get('poker')) override.pokerTheme = q.get('poker')!
+  if (q.get('paohuzi')) override.paohuziTheme = q.get('paohuzi')!
+  if (Object.keys(override).length) {
+    Object.assign(settings.value, normalizeSettings({ ...settings.value, ...override }))
+  }
   const store = useGameStore()
   // 拦截所有发包，避免触发真实连接与重连
   ws.send = (cmd: number, data: Record<string, any> = {}) => {
@@ -92,6 +101,44 @@ export function applyMock(scene: string) {
   g.hand = hands[0]
   g.deadline = Date.now() + 14000
   g.trustee = [0, 0, 0, 0]
+
+  if (scene === 'paohuzi' || scene === 'paohuzi-mid') {
+    room.gameType = 'paohuzi'
+    g.phase = 'PLAYING'
+    g.gameId = 'phz-preview'
+    g.dealerSeat = g.turnSeat = 0
+    if (scene === 'paohuzi-mid') {
+      g.hand = [1, 4, 4, 4, 6, 9, 10, 11, 12, 13, 19]
+      g.handCounts = [11, 8, 8, 8]
+      g.paohuzi = {
+        step: 12, remaining: 18, points: 9, face: 4, source: 3, drawn: false,
+        lastSeat: 3, lastAction: '出牌',
+        melds: [
+          [{ kind: 'CHI', cards: [1, 6, 9] }, { kind: 'PENG', cards: [15, 15, 15] }],
+          [{ kind: 'CHI', cards: [10, 11, 12] }],
+          [{ kind: 'CHI', cards: [3, 4, 5] }, { kind: 'PENG', cards: [7, 7, 7] }],
+          [{ kind: 'CHI', cards: [1, 2, 3] }]
+        ],
+        discards: [[0, 8], [2, 14], [18], [4]],
+        choices: [
+          { action: '吃', cards: [3, 4, 5] },
+          { action: '碰', cards: [4, 4, 4] },
+          { action: '过', cards: [] }
+        ],
+        winner: -1, winning: [], score: null
+      }
+      return
+    }
+    g.hand = [1, 4, 4, 4, 5, 5, 6, 7, 9, 10, 11, 12, 13, 17, 19]
+    g.handCounts = [15, 14, 14, 14]
+    g.paohuzi = {
+      step: 0, remaining: 23, points: 0, face: -1, source: 0, drawn: false,
+      lastSeat: -1, lastAction: '', melds: [[], [], [], []], discards: [[], [], [], []],
+      choices: [...new Set(g.hand)].filter(f => f !== 4).map(f => ({ action: '出牌', cards: [f] })),
+      winner: -1, winning: [], score: null
+    }
+    return
+  }
 
   if (scene === 'bidding') {
     g.phase = 'BIDDING'

@@ -1,30 +1,53 @@
 import { ref, watch } from 'vue'
 import { sfx } from './audio'
+import {
+  applyThemeAttributes,
+  normalizeSettings,
+  PAOHUZI_THEMES,
+  POKER_THEMES,
+  TABLE_THEMES,
+  type PaohuziTheme,
+  type PokerTheme,
+  type Settings,
+  type TableTheme
+} from './themes'
+
+export {
+  applyThemeAttributes,
+  normalizeSettings,
+  PAOHUZI_THEMES,
+  POKER_THEMES,
+  TABLE_THEMES,
+  type PaohuziTheme,
+  type PokerTheme,
+  type Settings,
+  type TableTheme
+}
 
 const KEY = 'sd_settings'
 
-interface Settings {
-  sound: boolean
-}
-
 function load(): Settings {
   try {
-    const v = JSON.parse(localStorage.getItem(KEY) || '{}')
-    return { sound: v.sound !== false }
+    const raw = typeof localStorage !== 'undefined' ? localStorage.getItem(KEY) : null
+    return normalizeSettings(raw ? JSON.parse(raw) : null)
   } catch {
-    return { sound: true }
+    return normalizeSettings(null)
   }
 }
 
-/** 玩家偏好（本地持久化）：音效与人声播报开关 */
+/** 玩家偏好（本地持久化）：音效、桌面风格、扑克与字牌样式 */
 export const settings = ref<Settings>(load())
 sfx.muted = !settings.value.sound
+applyThemeAttributes(settings.value)
 
 watch(
   settings,
   (v) => {
     sfx.muted = !v.sound
-    localStorage.setItem(KEY, JSON.stringify(v))
+    applyThemeAttributes(v)
+    try {
+      if (typeof localStorage !== 'undefined') localStorage.setItem(KEY, JSON.stringify(v))
+    } catch { /* ignore */ }
   },
   { deep: true }
 )

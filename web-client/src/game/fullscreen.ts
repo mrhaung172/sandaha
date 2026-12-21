@@ -1,13 +1,20 @@
-import { ref } from 'vue'
+import { computed, ref } from 'vue'
 
 /** 当前是否处于整页全屏 */
 export const isFullscreen = ref(false)
-/** 当前是否已横屏（全屏后方向锁定成功或手动横屏） */
-export const isLandscape = ref(false)
+const width = ref(0)
+const height = ref(0)
+export const phone = computed(() => Math.min(width.value, height.value) <= 640
+  && window.matchMedia('(pointer: coarse)').matches)
+// 手机竖放时交换牌桌的宽高，切到真横屏后直接使用浏览器坐标。
+export const rotateTable = computed(() => phone.value && height.value > width.value)
+export const tableWidth = computed(() => rotateTable.value ? height.value : width.value)
+export const tableHeight = computed(() => rotateTable.value ? width.value : height.value)
 
 function sync() {
   isFullscreen.value = !!document.fullscreenElement || !!(document as any).webkitFullscreenElement
-  isLandscape.value = window.innerWidth > window.innerHeight
+  width.value = window.innerWidth
+  height.value = window.innerHeight
 }
 
 if (typeof window !== 'undefined') {
@@ -18,12 +25,12 @@ if (typeof window !== 'undefined') {
   sync()
 }
 
-function orientationTypeLandscape(): boolean {
+export async function lockLandscape() {
   try {
-    const t = (screen as any)?.orientation?.type as string | undefined
-    return !!t && t.startsWith('landscape')
+    const orientation = screen.orientation as ScreenOrientation & { lock?: (mode: 'landscape') => Promise<void> }
+    await orientation?.lock?.('landscape')
   } catch {
-    return false
+    // 浏览器拒绝锁定或要求全屏时，由页面旋转牌桌。
   }
 }
 
@@ -38,25 +45,20 @@ export async function enterLandscapeFullscreen(): Promise<boolean> {
   } catch {
     /* 部分浏览器（如 iPhone Safari）不支持整页全屏 */
   }
-  try {
-    const so: any = (screen as any).orientation
-    if (so?.lock) await so.lock('landscape')
-  } catch {
-    /* 方向锁定可能被系统竖屏锁定或浏览器限制 */
-  }
+  await lockLandscape()
   await new Promise((r) => setTimeout(r, 250))
   sync()
-  return (isFullscreen.value || orientationTypeLandscape()) && (isLandscape.value || orientationTypeLandscape())
+  return width.value > height.value || !!screen.orientation?.type?.startsWith('landscape')
 }
 
-/** 退出横屏与全屏，恢复竖屏/普通页面 */
-export async function exitLandscapeFullscreen(): Promise<void> {
+/** 离桌时解除方向锁，保留玩家在进桌前主动开启的全屏。 */
+export async function exitLandscapeFullscreen(exitFullscreen = true): Promise<void> {
   try {
-    const so: any = (screen as any).orientation
-    if (so?.unlock) so.unlock()
+    screen.orientation?.unlock?.()
   } catch {
     /* ignore */
   }
+  if (!exitFullscreen) return
   try {
     if (document.fullscreenElement) await document.exitFullscreen()
     else if ((document as any).webkitFullscreenElement) (document as any).webkitExitFullscreen?.()

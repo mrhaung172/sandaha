@@ -6,12 +6,12 @@
         <span v-for="r in sideRanks" :key="r.label">{{ r.label }}</span>
       </div>
       <div v-for="s in suitRows" :key="s.key" class="tg-row">
-        <span class="tg-suit" :class="s.color">{{ s.symbol }}</span>
+        <span class="tg-suit" :class="[s.color, s.suitClass]">{{ s.symbol }}</span>
         <span
           v-for="r in sideRanks"
           :key="r.label"
           class="tg-cell num"
-          :class="[s.color, { zero: cell(s.key, r.rank) === 0 }]"
+          :class="[s.color, s.suitClass, { zero: cell(s.key, r.rank) === 0 }]"
         >{{ cell(s.key, r.rank) }}</span>
       </div>
       <div class="tg-row tg-trumps">
@@ -21,12 +21,12 @@
         <span class="tg-cell wide" :class="{ zero: stats.seven === 0 }">7 <b class="num">{{ stats.seven }}</b></span>
         <span class="tg-cell wide" :class="{ zero: stats.two === 0 }">2 <b class="num">{{ stats.two }}</b></span>
       </div>
-      <p class="tracker-note">数字为场上未出、且不在你手中的张数</p>
+      <p class="tracker-note">余牌（不含手牌）</p>
     </div>
 
     <div class="tracker-side">
       <div v-if="store.game.myBuried.length" class="tracker-buried">
-        <div class="ts-title">我扣的底牌 <em class="num">{{ buriedPoints }} 分</em></div>
+        <div class="ts-title">底牌 <em class="num">{{ buriedPoints }} 分</em></div>
         <div class="ts-cards">
           <PlayingCard v-for="id in store.game.myBuried" :key="id" class="mini" :card-id="id" :width="22" />
         </div>
@@ -64,10 +64,10 @@ const sideRanks = [
   { label: '10', rank: 10 }, { label: '9', rank: 9 }, { label: '8', rank: 8 }, { label: '6', rank: 6 }, { label: '5', rank: 5 }
 ]
 const suitRows = [
-  { key: 'SPADE', symbol: '♠', color: 'dark' },
-  { key: 'HEART', symbol: '♥', color: 'red' },
-  { key: 'CLUB', symbol: '♣', color: 'dark' },
-  { key: 'DIAMOND', symbol: '♦', color: 'red' }
+  { key: 'SPADE', symbol: '♠', color: 'dark', suitClass: 'suit-spade' },
+  { key: 'HEART', symbol: '♥', color: 'red', suitClass: 'suit-heart' },
+  { key: 'CLUB', symbol: '♣', color: 'dark', suitClass: 'suit-club' },
+  { key: 'DIAMOND', symbol: '♦', color: 'red', suitClass: 'suit-diamond' }
 ]
 
 const stats = computed(() => {

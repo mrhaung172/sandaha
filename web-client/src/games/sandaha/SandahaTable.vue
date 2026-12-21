@@ -14,14 +14,14 @@
     <!-- 玩法 HUD：主牌 / 闲家得分进度 / 轮次 -->
     <template #hud>
       <div v-if="g.phase" class="sd-hud">
-        <span v-if="g.trump" class="sd-trump" :class="trumpInfo.red ? 'red' : ''">
-          <small>主</small><b>{{ trumpInfo.symbol }}</b>
+        <span v-if="g.trump" class="sd-trump" :class="[trumpInfo.red ? 'red' : '', trumpInfo.suitClass]">
+          <small>主</small><b :class="trumpInfo.suitClass">{{ trumpInfo.symbol }}</b>
         </span>
         <div v-if="g.dealerSeat >= 0 && g.bidScore" class="sd-progress" :title="`闲家得分 ${g.xianTrickPoints} / 庄分 ${g.bidScore}`">
           <div class="sdp-label">
-            <span>闲家</span>
+            <span>闲</span>
             <b class="num">{{ g.xianTrickPoints }}</b>
-            <span class="muted">/ {{ g.bidScore }}</span>
+            <span class="muted">/{{ g.bidScore }}</span>
           </div>
           <div class="sdp-bar"><i :style="{ width: progressPct + '%' }" :class="{ over: g.xianTrickPoints >= g.bidScore }"></i></div>
         </div>
@@ -76,7 +76,7 @@
       <!-- 叫分 -->
       <ActionBar
         v-if="g.phase === 'BIDDING' && store.isMyBidTurn && !isTrustee"
-        :status="g.currentLowest ? `当前最低 ${g.currentLowest} 分` : '请叫分'"
+        :status="g.currentLowest ? `最低 ${g.currentLowest}` : '叫分'"
         :timer-sec="mySec"
         :urgent="urgent"
       >
@@ -86,13 +86,13 @@
           <b class="num">{{ bidValue }}</b>
           <button :disabled="bidValue >= maxBid" aria-label="加 5 分" @click="stepBid(5)">+</button>
         </div>
-        <button class="btn-gold" @click="store.bid(bidValue)">叫 {{ bidValue }} 分</button>
+        <button class="btn-gold" @click="store.bid(bidValue)">叫 {{ bidValue }}</button>
       </ActionBar>
 
       <!-- 定主 -->
       <ActionBar
         v-else-if="g.phase === 'DECLARE_TRUMP' && store.isMyDeclareTurn && !isTrustee"
-        status="选择主牌花色"
+        status="定主"
         :timer-sec="mySec"
         :urgent="urgent"
       >
@@ -103,7 +103,7 @@
           :class="{ red: t.red }"
           @click="store.declareTrump(t.key)"
         >
-          <b>{{ t.symbol }}</b>
+          <b :class="t.suitClass">{{ t.symbol }}</b>
           <span>{{ t.label }}<em class="num">{{ suitCount(t.key) }}</em></span>
         </button>
         <button v-if="store.canSurrender" class="btn-text danger" @click="showSurrender = true">投降</button>
@@ -112,7 +112,7 @@
       <!-- 扣底 -->
       <ActionBar
         v-else-if="store.canBury"
-        status="选 8 张牌扣底"
+        status="扣底"
         :timer-sec="mySec"
         :urgent="urgent"
       >
@@ -134,7 +134,7 @@
       </ActionBar>
 
       <!-- 托管中轮到我 -->
-      <ActionBar v-else-if="isTrustee && actorSeat === store.room.yourSeat && isPhaseActive" status="托管中，AI 正在代你操作">
+      <ActionBar v-else-if="isTrustee && actorSeat === store.room.yourSeat && isPhaseActive" status="托管中">
         <button class="btn-gold btn-sm" @click="store.toggleTrustee()">取消托管</button>
       </ActionBar>
 
@@ -206,6 +206,7 @@ import { gameDef } from '../registry'
 import { CARD_BY_ID } from '../../data/cards'
 import { sfx } from '../../game/audio'
 import { now } from '../../game/settings'
+import { tableHeight as winH, tableWidth as winW } from '../../game/fullscreen'
 import TableShell from '../../components/table/TableShell.vue'
 import ActionBar from '../../components/table/ActionBar.vue'
 import PokerHand from '../../components/table/PokerHand.vue'
@@ -217,9 +218,7 @@ const store = useGameStore()
 const g = store.game
 const game = gameDef('sandaha')
 
-const winW = ref(window.innerWidth)
-const winH = ref(window.innerHeight)
-const wideScreen = () => window.innerWidth >= 1100 && window.innerHeight >= 680
+const wideScreen = () => winW.value >= 1100 && winH.value >= 680
 const showTracker = ref(wideScreen())
 const trackerRef = ref<HTMLElement | null>(null)
 const trackerBtnRef = ref<HTMLElement | null>(null)
@@ -227,15 +226,15 @@ const showSurrender = ref(false)
 watch(() => store.canSurrender, can => { if (!can) showSurrender.value = false })
 
 const TRUMPS = [
-  { key: 'SPADE', label: '黑桃', symbol: '♠', red: false },
-  { key: 'HEART', label: '红桃', symbol: '♥', red: true },
-  { key: 'CLUB', label: '梅花', symbol: '♣', red: false },
-  { key: 'DIAMOND', label: '方片', symbol: '♦', red: true },
-  { key: 'NONE', label: '无主', symbol: '★', red: false }
+  { key: 'SPADE', label: '黑桃', symbol: '♠', red: false, suitClass: 'suit-spade' },
+  { key: 'HEART', label: '红桃', symbol: '♥', red: true, suitClass: 'suit-heart' },
+  { key: 'CLUB', label: '梅花', symbol: '♣', red: false, suitClass: 'suit-club' },
+  { key: 'DIAMOND', label: '方片', symbol: '♦', red: true, suitClass: 'suit-diamond' },
+  { key: 'NONE', label: '无主', symbol: '★', red: false, suitClass: '' }
 ]
 const trumpOptions = TRUMPS
 
-const meta = computed(() => `第 ${store.room.roundNo || 1} 局 · 底注 ${store.room.baseStake}`)
+const meta = computed(() => `第${store.room.roundNo || 1}局 · 底${store.room.baseStake}`)
 const isTrustee = computed(() => g.trustee[store.room.yourSeat] === 1)
 const isPhaseActive = computed(() => ['BIDDING', 'DECLARE_TRUMP', 'BURY_BOTTOM', 'PLAYING'].includes(g.phase))
 const actorSeat = computed(() => {
@@ -289,13 +288,7 @@ const disabledIds = computed(() => {
 })
 const waitText = computed(() => {
   if (!isPhaseActive.value || actorSeat.value < 0) return g.phase === 'FINISHED' ? '本局结束' : ''
-  const who = shortName(actorSeat.value)
-  switch (g.phase) {
-    case 'BIDDING': return `等待 ${who} 叫分`
-    case 'DECLARE_TRUMP': return `等待 ${who} 定主`
-    case 'BURY_BOTTOM': return `等待 ${who} 扣底`
-    default: return `等待 ${who} 出牌`
-  }
+  return `等待 ${shortName(actorSeat.value)}`
 })
 
 const plays = computed(() => {
@@ -303,9 +296,9 @@ const plays = computed(() => {
   for (const p of g.tablePlays) m.set(p.seat, [...(m.get(p.seat) || []), ...p.cardIds])
   return [...m.entries()].map(([seat, cardIds]) => ({ seat, cardIds }))
 })
-const playBase = computed(() => Math.round(Math.max(40, Math.min(92, Math.min(winW.value / 15, winH.value / 9.5)))))
+const playBase = computed(() => Math.round(Math.max(28, Math.min(92, winW.value / 15, winH.value / 9.5))))
 function playWidth(n: number) {
-  return n <= 2 ? playBase.value : n <= 4 ? playBase.value - 8 : playBase.value - 18
+  return Math.max(22, playBase.value - (n <= 2 ? 0 : n <= 4 ? 8 : 18))
 }
 const revealW = computed(() => Math.round(Math.max(40, Math.min(80, Math.min(winW.value / 16, winH.value / 9)))))
 const resultCardW = computed(() => (winH.value <= 500 ? 26 : 34))
@@ -361,6 +354,7 @@ watch(mySec, (v) => {
 // ---------- 快捷键（桌面）：Enter 出牌/扣底，Space 提示，Esc 清空 ----------
 function onKey(e: KeyboardEvent) {
   const tag = (e.target as HTMLElement)?.tagName
+  if (e.key !== 'Escape' && (e.target as HTMLElement)?.closest('button')) return
   if (tag === 'INPUT' || tag === 'TEXTAREA' || document.querySelector('.modal-mask, .tb-menu, .reconnect-mask')) return
   if (store.canPlay) {
     if (e.key === 'Enter' && store.canSubmit) { e.preventDefault(); store.playSelected() }
@@ -379,17 +373,11 @@ function onDocDown(e: PointerEvent) {
   if (trackerRef.value?.contains(t) || trackerBtnRef.value?.contains(t)) return
   showTracker.value = false
 }
-function onResize() {
-  winW.value = window.innerWidth
-  winH.value = window.innerHeight
-}
 onMounted(() => {
-  window.addEventListener('resize', onResize)
   window.addEventListener('keydown', onKey)
   document.addEventListener('pointerdown', onDocDown, true)
 })
 onBeforeUnmount(() => {
-  window.removeEventListener('resize', onResize)
   window.removeEventListener('keydown', onKey)
   document.removeEventListener('pointerdown', onDocDown, true)
 })

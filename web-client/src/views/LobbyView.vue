@@ -5,8 +5,9 @@
       <div class="user-box">
         <span class="avatar-sm">{{ (store.nickname || '?').slice(0, 1) }}</span>
         <b class="user-name">{{ store.nickname || '—' }}</b>
+        <button class="btn-text" @click="openTheme">外观</button>
         <button class="btn-text" @click="openRecords">战绩</button>
-        <button class="btn-text" @click="onLogout">退出登录</button>
+        <button class="btn-text" @click="onLogout">退出</button>
         <FullscreenButton class="btn-sm" />
       </div>
     </header>
@@ -14,7 +15,7 @@
     <main class="lobby-main">
       <div v-if="store.pausedRoom" class="paused-banner surface">
         <div class="pb-text">
-          <b>你有一局未完成的对局</b>
+          <b>{{ gameDef(store.pausedRoom.gameType).name }} · 对局未结束</b>
           <span class="muted">房间 {{ store.pausedRoom.roomCode }} · 底注 {{ store.pausedRoom.baseStake }} · 第 {{ store.pausedRoom.roundNo }} 局</span>
         </div>
         <button class="btn-gold" @click="resumePaused">继续对局</button>
@@ -47,17 +48,20 @@
             <div class="seg">
               <button v-for="s in stakes" :key="s" :class="{ active: stake === s }" @click="pickStake(s)">{{ s }}</button>
             </div>
+            <label v-if="selected.id === 'paohuzi'" class="check">
+              <input v-model="redBlack" type="checkbox" />带红黑
+            </label>
           </div>
           <div class="ls-actions">
             <button class="btn-gold btn-lg ls-quick" :disabled="busy" @click="onQuickJoin">
-              快速开始<small>自动加入空位，没有就开新房</small>
+              快速开始<small>匹配空位或开新桌</small>
             </button>
             <button class="btn-ghost btn-lg" :disabled="busy" @click="onCreateRoom">创建房间</button>
             <button class="btn-ghost btn-lg" :disabled="busy" @click="onSolo">人机练习</button>
           </div>
-          <label class="check"><input v-model="fillAi" type="checkbox" />创建房间时空位由 AI 补齐</label>
+          <label class="check"><input v-model="fillAi" type="checkbox" />空位 AI 补齐</label>
           <form class="ls-join" @submit.prevent="onJoinByCode">
-            <input v-model="joinCode" class="field" maxlength="24" inputmode="numeric" placeholder="输入房间号加入" />
+            <input v-model="joinCode" class="field" maxlength="24" inputmode="numeric" placeholder="房间号" />
             <button class="btn-ghost" type="submit" :disabled="busy">加入</button>
           </form>
         </section>
@@ -66,18 +70,17 @@
         <section class="surface lobby-rooms">
           <div class="lr-head">
             <h2 class="sec-title">公开房间 <span class="muted num">{{ rooms.length || '' }}</span></h2>
-            <input v-model="roomKeyword" class="field field-sm" placeholder="搜索房间号 / 房主" />
+            <input v-model="roomKeyword" class="field field-sm" placeholder="搜房号 / 房主" />
           </div>
           <div class="room-list">
-            <div v-if="roomsLoading && !rooms.length" class="empty">正在加载…</div>
-            <div v-else-if="!rooms.length" class="empty">
-              暂无等待中的房间<br /><span class="muted">点“快速开始”或“创建房间”开一桌</span>
-            </div>
+            <div v-if="roomsLoading && !rooms.length" class="empty">加载中…</div>
+            <div v-else-if="!rooms.length" class="empty">暂无公开房间</div>
             <div v-for="r in rooms" :key="r.roomId" class="room-item">
               <div class="ri-main">
                 <div class="ri-top"><b class="num">{{ r.roomCode }}</b><span class="muted">{{ r.owner }}</span></div>
                 <div class="ri-meta">
                   <span>底注 {{ r.baseStake }}</span>
+                  <span v-if="r.gameType === 'paohuzi'">{{ r.redBlack ? '带红黑' : '不带红黑' }}</span>
                   <span>{{ r.total }}/{{ selected.players }} 人</span>
                   <span v-if="r.fillAi">AI 补齐</span>
                   <span v-if="r.roundNo > 0">已打 {{ r.roundNo }} 局</span>
@@ -92,6 +95,8 @@
     </main>
 
     <footer class="page-foot">{{ PLATFORM.footer }}</footer>
+
+    <AppearanceModal v-if="showTheme" @close="showTheme = false" />
 
     <!-- 战绩 -->
     <div v-if="showRecords" class="modal-mask" @click.self="showRecords = false">
@@ -111,7 +116,7 @@
           <div v-for="rm in filteredRoomRecords" :key="rm.roomId" class="record-room">
             <button class="record-head" type="button" @click="toggleRecordRoom(rm.roomId)">
               <span class="rh-main">
-                <b>房间 {{ rm.roomCode || rm.roomId }}</b>
+                <b>{{ gameDef(rm.gameType).name }} · {{ rm.roomCode || rm.roomId }}</b>
                 <span class="muted">底注 {{ rm.baseStake }} · {{ rm.rounds }} 局 · {{ fmtTime(rm.lastPlayedAt) }}</span>
               </span>
               <b class="num" :class="{ neg: rm.totalScore < 0, pos: rm.totalScore > 0 }">{{ fmtScore(rm.totalScore) }}</b>
@@ -158,6 +163,7 @@ import { useGameStore, type RoomSummary } from '../stores/game'
 import { sfx } from '../game/audio'
 import { GAMES, PLATFORM, gameDef, DEFAULT_GAME, type GameDef } from '../games/registry'
 import FullscreenButton from '../components/FullscreenButton.vue'
+import AppearanceModal from '../components/AppearanceModal.vue'
 
 interface RoomScoreRecord {
   gameId: string
@@ -176,6 +182,7 @@ interface RoomPlayer {
   totalScore: number
 }
 interface RoomScoreGroup {
+  gameType: string
   roomId: string
   roomCode: string
   baseStake: number
@@ -192,6 +199,7 @@ const stakes = [10, 20, 50]
 const stake = ref(Number(localStorage.getItem('sd_stake')) || 10)
 if (!stakes.includes(stake.value)) stake.value = 10
 const fillAi = ref(true)
+const redBlack = ref(true)
 const joinCode = ref('')
 const roomKeyword = ref('')
 const rooms = ref<RoomSummary[]>([])
@@ -199,6 +207,7 @@ const roomsLoading = ref(false)
 const busy = ref(false)
 const showNewConfirm = ref(false)
 const showRecords = ref(false)
+const showTheme = ref(false)
 const recordsLoading = ref(false)
 const recordsError = ref('')
 const recordKeyword = ref('')
@@ -210,6 +219,7 @@ let busyTimer: any = null
 let searchTimer: any = null
 
 function pickGame(gm: GameDef) {
+  if (busy.value || gm.id === selected.value.id) return
   sfx.unlock()
   if (gm.status !== 'live') {
     store.toast(`${gm.name} 即将上线，敬请期待`, 'info', 1800)
@@ -217,6 +227,8 @@ function pickGame(gm: GameDef) {
   }
   sfx.play('click')
   selected.value = gm
+  rooms.value = []
+  fetchRooms()
   localStorage.setItem('sd_game', gm.id)
 }
 function pickStake(s: number) {
@@ -275,6 +287,11 @@ async function loadRecords() {
     recordsLoading.value = false
   }
 }
+function openTheme() {
+  sfx.unlock()
+  sfx.play('click')
+  showTheme.value = true
+}
 function openRecords() {
   sfx.unlock()
   sfx.play('click')
@@ -300,7 +317,7 @@ function guardPaused(action: () => void) {
 function onCreateRoom() {
   guardPaused(() => {
     setBusy(true)
-    store.createRoom(stake.value, fillAi.value)
+    store.createRoom(stake.value, fillAi.value, selected.value.id, redBlack.value)
   })
 }
 function onQuickJoin() {
@@ -312,14 +329,15 @@ function onQuickJoin() {
 async function quickJoin() {
   try {
     const list = await loadRooms('')
-    const open = list.filter((r) => r.total < selected.value.players)
+    const open = list.filter((r) => r.total < selected.value.players &&
+      (selected.value.id !== 'paohuzi' || r.redBlack === redBlack.value))
     const room = open.find((r) => r.baseStake === stake.value) || open[0]
     if (room) {
       store.joinRoom(room.roomCode)
       return
     }
   } catch { /* ignore */ }
-  store.createRoom(stake.value, true)
+  store.createRoom(stake.value, true, selected.value.id, redBlack.value)
 }
 function onJoinByCode() {
   const code = joinCode.value.trim()
@@ -349,7 +367,7 @@ function onDeleteRoom(r: RoomSummary) {
 function onSolo() {
   guardPaused(() => {
     setBusy(true)
-    store.startSolo(stake.value)
+    store.startSolo(stake.value, selected.value.id, redBlack.value)
   })
 }
 function forceNew() {
@@ -370,19 +388,21 @@ function continueOld() {
 }
 
 async function loadRooms(keyword: string): Promise<RoomSummary[]> {
-  const url = '/api/v1/rooms' + (keyword ? `?keyword=${encodeURIComponent(keyword)}` : '')
+  const url = '/api/v1/rooms?' + new URLSearchParams({ gameType: selected.value.id, keyword })
   const res = await fetch(url)
   const data = await res.json()
   return Array.isArray(data?.rooms) ? data.rooms : []
 }
 async function fetchRooms() {
+  const gameType = selected.value.id
   roomsLoading.value = true
   try {
-    rooms.value = await loadRooms(roomKeyword.value.trim())
+    const list = await loadRooms(roomKeyword.value.trim())
+    if (gameType === selected.value.id) rooms.value = list
   } catch {
-    rooms.value = []
+    if (gameType === selected.value.id) rooms.value = []
   } finally {
-    roomsLoading.value = false
+    if (gameType === selected.value.id) roomsLoading.value = false
   }
 }
 

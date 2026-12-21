@@ -1,5 +1,7 @@
 package com.sandaha.common;
 
+import com.sandaha.common.paohuzi.PaohuziRound;
+
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
@@ -47,12 +49,17 @@ public class GameEngine {
     public long[] lastActionAt = new long[]{0L, 0L, 0L, 0L}; // 每位玩家最近一次主动操作时间（用于 2 分钟托管判定）
     public SettlementResult settlement;
     public LastTrickInfo lastTrick;
+    public PaohuziRound paohuzi;
 
     public transient TrumpContext ctx;
 
     public GameEngine() {}
 
     public void startNewRound(String gameId, int roundNo, int firstBidSeat, long seed, int baseStake) {
+        startNewRound(gameId, roundNo, firstBidSeat, seed, baseStake, null);
+    }
+
+    public void startNewRound(String gameId, int roundNo, int firstBidSeat, long seed, int baseStake, PaohuziRound paohuzi) {
         this.gameId = gameId;
         this.roundNo = roundNo;
         this.firstBidSeat = firstBidSeat;
@@ -86,6 +93,14 @@ public class GameEngine {
         this.lastTrick = null;
         this.ctx = null;
         this.hands = new ArrayList<>();
+        this.paohuzi = paohuzi;
+        if (paohuzi != null) {
+            phase = GamePhase.PLAYING;
+            dealerSeat = firstBidSeat;
+            currentBidder = -1;
+            paohuzi.start(this);
+            return;
+        }
         for (int i = 0; i < SEATS; i++) this.hands.add(new ArrayList<>());
 
         List<Integer> deck = new ArrayList<>(CardPool.CARD_COUNT);
@@ -243,6 +258,7 @@ public class GameEngine {
     }
 
     public void surrender(int seat) {
+        if (paohuzi != null) throw new RuleException(30011, "跑胡子不能投降");
         if (seat != dealerSeat) throw new RuleException(30011, "只有庄家可以投降");
         boolean window = switch (phase) {
             case DECLARE_TRUMP, BURY_BOTTOM -> true;
@@ -265,6 +281,7 @@ public class GameEngine {
     // ====================== 出牌 ======================
 
     public PlayOutcome play(int seat, List<Integer> cardIds) {
+        if (paohuzi != null) throw new RuleException(30009, "请使用跑胡子操作");
         if (phase != GamePhase.PLAYING) throw new RuleException(20005, "当前阶段不能出牌");
         if (seat != turnSeat) throw new RuleException(30001, "不在你的回合");
         if (cardIds == null || cardIds.isEmpty()) throw new RuleException(30007, "请选择要出的牌");

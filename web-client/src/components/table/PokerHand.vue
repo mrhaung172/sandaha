@@ -4,6 +4,7 @@
     class="hand"
     :class="{ multi: layout.rows > 1, interactive: clickable }"
     :style="{ '--hide': String(HIDE), '--lift': layout.rows > 1 ? '-10px' : '-18px' }"
+    @touchmove.prevent
     @pointerdown="onDown"
     @pointermove="onMove"
     @pointerup="onUp"
@@ -29,6 +30,7 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
 import PlayingCard from '../PlayingCard.vue'
+import { tableHeight as winH, tableWidth as winW } from '../../game/fullscreen'
 
 const props = withDefaults(
   defineProps<{
@@ -44,9 +46,7 @@ const emit = defineEmits<{ (e: 'toggle', id: number): void }>()
 /** 相邻牌被覆盖的比例：牌面中心标识始终在可见区域内 */
 const HIDE = 0.22
 const rootRef = ref<HTMLElement | null>(null)
-const availW = ref(window.innerWidth - 24)
-const winH = ref(window.innerHeight)
-const winW = ref(window.innerWidth)
+const availW = ref(winW.value - 24)
 
 const selectedSet = computed(() => new Set(props.selected))
 const disabledSet = computed(() => (props.disabledIds ? new Set(props.disabledIds) : null))
@@ -76,7 +76,7 @@ const layout = computed(() => {
     ? Math.floor((h * 0.22) / 1.38)
     : Math.max(46, Math.floor((h * (rows > 1 ? 0.1 : 0.13)) / 1.38))
   const cw = Math.max(26, Math.min(widthCap, heightCap, fitFor(perRow)))
-  const step = Math.floor(cw * reveal)
+  const step = Math.floor(Math.min(cw * reveal, (availW.value - cw) / Math.max(1, perRow - 1)))
   const chunks: number[][] = []
   for (let i = 0; i < ids.length; i += perRow) chunks.push(ids.slice(i, i + perRow))
   return { cw, gap: step - cw, rows, chunks }
@@ -123,12 +123,7 @@ function onLeave(e: PointerEvent) {
 }
 
 let ro: ResizeObserver | null = null
-function onResize() {
-  winH.value = window.innerHeight
-  winW.value = window.innerWidth
-}
 onMounted(() => {
-  window.addEventListener('resize', onResize)
   window.addEventListener('pointerup', onUp)
   const parent = rootRef.value?.parentElement
   if (parent) {
@@ -139,7 +134,6 @@ onMounted(() => {
   }
 })
 onBeforeUnmount(() => {
-  window.removeEventListener('resize', onResize)
   window.removeEventListener('pointerup', onUp)
   ro?.disconnect()
 })

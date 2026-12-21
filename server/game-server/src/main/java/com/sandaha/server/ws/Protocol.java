@@ -23,6 +23,7 @@ public final class Protocol {
     public static final int PLAY_CARDS = 1104;
     public static final int SURRENDER = 1105;
     public static final int TRUSTEE = 1106;
+    public static final int PAOHUZI_ACTION = 1110;
 
     public static final int PING = 9000;
 

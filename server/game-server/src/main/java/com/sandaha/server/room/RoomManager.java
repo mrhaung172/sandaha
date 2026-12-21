@@ -95,7 +95,8 @@ public class RoomManager {
         }
     }
 
-    public RoomActor createRoom(UserService.User user, int baseStake, int aiSeats, String aiLevel, boolean fillAi) {
+    public RoomActor createRoom(UserService.User user, int baseStake, int aiSeats, String aiLevel, boolean fillAi,
+                                String gameType, boolean redBlack) {
         int active = (int) rooms.asMap().values().stream()
                 .filter(r -> !"WAITING".equals(r.getStatus())).count();
         if (active >= props.getMaxActiveRooms()) {
@@ -106,6 +107,8 @@ public class RoomManager {
         String code = generateRoomCode();
         RoomActor actor = new RoomActor(roomId, code, baseStake, fillAi, sessions, persist, mapper, props, scheduler, this, virtualExecutor);
         actor.setAiLevel(aiLevel);
+        actor.gameType = gameType;
+        actor.redBlack = redBlack;
         actor.addSeat(user.id(), user.nickname(), false, null);
         for (int i = 0; i < aiSeats; i++) {
             actor.addSeat(0L, aiName(i), true, aiLevel == null ? "L1" : aiLevel);
@@ -147,11 +150,11 @@ public class RoomManager {
     }
 
     /** 房间列表（search: 房间号 / 房主昵称 / 房间ID） */
-    public List<java.util.Map<String, Object>> listWaitingRooms(String keyword) {
+    public List<java.util.Map<String, Object>> listWaitingRooms(String keyword, String gameType) {
         String kw = keyword == null ? "" : keyword.trim().toLowerCase();
         List<RoomActor> list = new ArrayList<>();
         for (RoomActor r : rooms.asMap().values()) {
-            if (!"WAITING".equals(r.getStatus())) continue;
+            if (!"WAITING".equals(r.getStatus()) || !r.gameType.equals(gameType)) continue;
             if (!r.hasHuman()) continue;
             if (!r.hasOnlineHuman()) continue; // 无人在线的遗留房间不在大厅展示
             if (!kw.isEmpty()) {

@@ -20,7 +20,8 @@ public class RoomController {
 
     /** 等待开局的房间列表，支持按房间号 / 房主昵称搜索 */
     @GetMapping
-    public Map<String, Object> list(@RequestParam(required = false) String keyword) {
-        return Maps.map("ok", true, "rooms", rooms.listWaitingRooms(keyword), "ts", System.currentTimeMillis());
+    public Map<String, Object> list(@RequestParam(required = false) String keyword,
+                                    @RequestParam(defaultValue = "sandaha") String gameType) {
+        return Maps.map("ok", true, "rooms", rooms.listWaitingRooms(keyword, gameType), "ts", System.currentTimeMillis());
     }
 }

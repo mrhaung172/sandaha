@@ -46,6 +46,7 @@ public class UserController {
             if (g == null) {
                 g = Maps.map(
                         "roomId", roomId,
+                        "gameType", str(r.get("grade")).startsWith("PAOHUZI_") ? "paohuzi" : "sandaha",
                         "roomCode", str(r.get("room_code")),
                         "baseStake", intOf(r.get("base_stake"), 10),
                         "totalScore", intOf(r.get("score_after"), 0),

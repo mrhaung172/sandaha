@@ -23,14 +23,14 @@ export interface GameDef {
 
 export const PLATFORM = {
   name: '湖湘牌局',
-  footer: '休闲娱乐 · 房间积分仅为虚拟数值'
+  footer: '仅供休闲娱乐'
 }
 
 export const GAMES: GameDef[] = [
-  { id: 'sandaha', name: '三打哈', players: 4, tagline: '叫分抢庄 · 抠底翻倍', glyph: '哈', markerLabel: '庄', status: 'live' },
-  { id: 'paohuzi', name: '跑胡子', players: 3, tagline: '湖南字牌 · 满胡起胡', glyph: '胡', markerLabel: '庄', status: 'soon' },
-  { id: 'doudizhu', name: '斗地主', players: 3, tagline: '叫地主 · 炸弹翻倍', glyph: '斗', markerLabel: '地主', status: 'soon' },
-  { id: 'mahjong', name: '麻将', players: 4, tagline: '长沙麻将 · 起手胡', glyph: '麻', markerLabel: '庄', status: 'soon' }
+  { id: 'sandaha', name: '三打哈', players: 4, tagline: '叫分抠底', glyph: '哈', markerLabel: '庄', status: 'live' },
+  { id: 'paohuzi', name: '跑胡子', players: 4, tagline: '6胡起胡', glyph: '胡', markerLabel: '庄', status: 'live' },
+  { id: 'doudizhu', name: '斗地主', players: 3, tagline: '经典三人', glyph: '斗', markerLabel: '地主', status: 'soon' },
+  { id: 'mahjong', name: '麻将', players: 4, tagline: '长沙麻将', glyph: '麻', markerLabel: '庄', status: 'soon' }
 ]
 
 export const DEFAULT_GAME: GameId = 'sandaha'

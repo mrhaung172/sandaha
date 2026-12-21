@@ -21,20 +21,23 @@
       </div>
       <div v-if="menuOpen" ref="menuRef" class="tb-menu surface">
         <div class="menu-head">
-          <span>房间 <b class="num">{{ store.room.roomCode || '—' }}</b></span>
+          <span>房号 <b class="num">{{ store.room.roomCode || '—' }}</b></span>
           <button class="btn-text" @click="copyCode">复制</button>
         </div>
         <button class="menu-item" @click="openScores">积分榜</button>
+        <button class="menu-item" @click="openTheme">
+          外观风格<span class="menu-val">{{ tableThemeName }}</span>
+        </button>
         <button class="menu-item" @click="settings.sound = !settings.sound">
-          音效与语音<span class="menu-val">{{ settings.sound ? '开' : '关' }}</span>
+          音效<span class="menu-val">{{ settings.sound ? '开' : '关' }}</span>
         </button>
         <button v-if="fsSupported" class="menu-item" @click="toggleFullscreen">
-          {{ isFullscreen ? '退出全屏' : '横屏全屏' }}
+          {{ isFullscreen ? '退出全屏' : '全屏' }}
         </button>
         <slot name="menu-extra" :close="closeMenu" />
         <button class="menu-item exit" @click="onExit">
-          {{ inGame ? '暂离对局' : '退出房间' }}
-          <small v-if="inGame">对局保留，可在大厅继续</small>
+          {{ inGame ? '暂离' : '退出房间' }}
+          <small v-if="inGame">保留当前牌局</small>
         </button>
       </div>
     </header>
@@ -85,6 +88,8 @@
 
     <slot name="overlays" />
 
+    <AppearanceModal v-if="showTheme" :focus="themeFocus" @close="showTheme = false" />
+
     <!-- 积分榜 -->
     <div v-if="showScores" class="modal-mask" @click.self="closeScores">
       <div class="modal surface">
@@ -127,9 +132,10 @@
 import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
 import { useGameStore } from '../../stores/game'
 import { seatSides, type GameDef, type SeatSide } from '../../games/registry'
-import { now, settings } from '../../game/settings'
+import { now, settings, TABLE_THEMES } from '../../game/settings'
 import { enterLandscapeFullscreen, exitLandscapeFullscreen, isFullscreen } from '../../game/fullscreen'
 import SeatBadge from './SeatBadge.vue'
+import AppearanceModal from '../AppearanceModal.vue'
 
 const props = withDefaults(
   defineProps<{
@@ -155,8 +161,13 @@ const menuOpen = ref(false)
 const menuRef = ref<HTMLElement | null>(null)
 const menuBtnRef = ref<HTMLElement | null>(null)
 const showScores = ref(false)
+const showTheme = ref(false)
 const resetArmed = ref(false)
-// 与大厅全屏按钮一致：触屏或窄窗口才提供“横屏全屏”
+const themeFocus = computed<'all' | 'sandaha' | 'paohuzi'>(() =>
+  props.game.id === 'paohuzi' ? 'paohuzi' : props.game.id === 'sandaha' ? 'sandaha' : 'all'
+)
+const tableThemeName = computed(() => TABLE_THEMES.find((t) => t.id === settings.value.tableTheme)?.name || '')
+// 触屏和窄窗口提供可选全屏，牌桌方向独立控制。
 const fsSupported = window.matchMedia('(pointer: coarse)').matches || window.innerWidth <= 950
 
 const n = computed(() => props.game.players)
@@ -193,6 +204,10 @@ function openScores() {
   resetArmed.value = false
   showScores.value = true
 }
+function openTheme() {
+  closeMenu()
+  showTheme.value = true
+}
 function closeScores() {
   showScores.value = false
   resetArmed.value = false
@@ -210,8 +225,8 @@ function copyCode() {
 async function toggleFullscreen() {
   closeMenu()
   if (isFullscreen.value) return exitLandscapeFullscreen()
-  const ok = await enterLandscapeFullscreen()
-  if (!ok) store.toast('当前浏览器不支持自动横屏，请关闭竖屏锁定后旋转手机', 'info', 3000)
+  await enterLandscapeFullscreen()
+  if (!isFullscreen.value) store.toast('当前浏览器不支持全屏', 'info', 2200)
 }
 function onExit() {
   closeMenu()

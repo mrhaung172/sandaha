@@ -30,7 +30,7 @@ export function playOptions(
     const n = selected.length
     const simple = n === 1 || (pairs.length * 2 === n &&
       (pairs.length === 1 || tractorLengths(pairs, trump)[0] === pairs.length))
-    const status = !n || simple ? '首出同门牌' : door === 0 ? '甩主牌' : '副牌只能出单张、对子或连对'
+    const status = !n || simple ? '首出' : door === 0 ? '甩主' : '副牌不可甩'
     return {
       allowed, status, suggested: pool.slice(0, 1),
       canSubmit: n > 0 && (simple || door === 0) && selected.every(id => allowed.includes(id))
@@ -43,7 +43,7 @@ export function playOptions(
     const fillers = pool.filter(id => group(id) !== leadGroup && !picked.includes(id))
     return {
       allowed: pool, suggested: [...same, ...picked, ...fillers].slice(0, need),
-      status: same.length ? '首门不足，补齐余牌' : '已断门，自由补牌',
+      status: same.length ? '补牌' : '垫牌',
       canSubmit: selected.length === need && same.every(id => selected.includes(id))
     }
   }
@@ -102,6 +102,6 @@ export function playOptions(
   }
   if (selected.every(id => cards.includes(id))) visit(0)
   for (const id of selected) allowed.add(id)
-  const status = bestMatch > 0 ? '跟拖拉机' : pairCount ? (pairCount === 1 ? '跟一对' : `跟 ${pairCount} 对`) : '跟同门牌'
+  const status = bestMatch > 0 ? '跟拖拉机' : pairCount ? (pairCount === 1 ? '跟一对' : `跟${pairCount}对`) : '跟牌'
   return { allowed: [...allowed], status, suggested, canSubmit: selected.length === need && suggested.length === need }
 }
