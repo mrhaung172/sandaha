@@ -172,6 +172,22 @@ class RuleEngineTest {
     }
 
     @Test
+    void followHintIncludesAllLegalFillers() {
+        TrumpContext ctx = new TrumpContext(Suit.SPADE);
+        List<Integer> tractor = pair(Suit.SPADE, 5);
+        tractor.addAll(pair(Suit.SPADE, 6));
+        tractor.addAll(pair(Suit.SPADE, 8));
+        var lead = MoveValidator.leadInfo(tractor, ctx);
+        // 剩下的主牌每种拿一张，无对，选 6 张有 8008 种跟法。
+        var singles = CardPool.all().stream().filter(c -> c.copy() == 0 && ctx.isTrump(c.id()))
+                .map(Card::id).filter(id -> !tractor.contains(id)).toList();
+        var hand = new ArrayList<>(singles);
+        hand.add(card(Suit.HEART, 5, 0));
+        var hint = MoveValidator.selectableFollow(hand, lead, ctx);
+        assertEquals(new HashSet<>(singles), new HashSet<>(hint.selectable()));
+    }
+
+    @Test
     void killAndDiscardRules() {
         TrumpContext heart = new TrumpContext(Suit.HEART);
         // 首家出黑桃 5 对
@@ -232,6 +248,61 @@ class RuleEngineTest {
         List<Integer> sideThrow = new ArrayList<>(pair(Suit.CLUB, 14));
         sideThrow.add(card(Suit.CLUB, 13, 0));
         assertThrows(RuleException.class, () -> MoveValidator.validateLead(sideThrow, othersLow, spade, true));
+    }
+
+    @Test
+    void failedThrowKeepsTheBeatenUnitIntact() {
+        TrumpContext ctx = new TrumpContext(Suit.SPADE);
+        int big = card(Suit.JOKER, 21, 0);
+        List<Integer> cards = pair(Suit.SPADE, 8);
+        cards.add(big);
+        var pairFail = MoveValidator.validateLead(cards, List.of(pair(Suit.SPADE, 9)), ctx, true);
+        assertEquals(pair(Suit.SPADE, 8), pairFail.cardIds);
+        assertEquals(1, pairFail.pattern.pairs);
+
+        // 对方只有一张更大的单牌，不能拆掉甩牌里更小的对子。
+        int ace = card(Suit.SPADE, 14, 0);
+        cards.set(2, ace);
+        var singleFail = MoveValidator.validateLead(cards, List.of(of(big)), ctx, true);
+        assertEquals(of(ace), singleFail.cardIds);
+
+        List<Integer> tractor = pair(Suit.SPADE, 5);
+        tractor.addAll(pair(Suit.SPADE, 6));
+        List<Integer> higher = pair(Suit.SPADE, 8);
+        higher.addAll(pair(Suit.SPADE, 9));
+        cards = new ArrayList<>(tractor);
+        cards.add(big);
+        var tractorFail = MoveValidator.validateLead(cards, List.of(higher), ctx, true);
+        assertEquals(tractor, tractorFail.cardIds);
+        assertEquals(List.of(2), tractorFail.pattern.tractorLengths);
+        assertFalse(MoveValidator.validateLead(cards,
+                List.of(pair(Suit.SPADE, 8), pair(Suit.SPADE, 9)), ctx, true).downgraded);
+    }
+
+    @Test
+    void successfulTrumpThrowCannotLoseToLowerPair() {
+        TrumpContext ctx = new TrumpContext(Suit.SPADE);
+        List<Integer> jokers = of(card(Suit.JOKER, 21, 0), card(Suit.JOKER, 20, 0));
+        List<Integer> low = pair(Suit.SPADE, 5);
+        var lead = MoveValidator.validateLead(jokers, List.of(low), ctx, true);
+        assertFalse(lead.downgraded);
+        var follow = MoveValidator.validateFollow(low, MoveValidator.leadInfo(jokers, ctx), low, ctx);
+        assertEquals(0, TrickResolver.winnerIndex(List.of(
+                new TrickPlay(0, jokers, lead.kind, lead.pattern),
+                new TrickPlay(1, low, follow.kind, follow.pattern)), ctx));
+    }
+
+    @Test
+    void twoShortTractorsCannotBeatOneLongTractor() {
+        TrumpContext ctx = new TrumpContext(Suit.HEART);
+        List<Integer> lead = new ArrayList<>(), follow = new ArrayList<>();
+        for (int rank : new int[]{5, 6, 8, 9}) lead.addAll(pair(Suit.SPADE, rank));
+        for (int rank : new int[]{10, 11, 13, 14}) follow.addAll(pair(Suit.SPADE, rank));
+        var info = MoveValidator.leadInfo(lead, ctx);
+        var result = MoveValidator.validateFollow(follow, info, follow, ctx);
+        assertEquals(0, TrickResolver.winnerIndex(List.of(
+                new TrickPlay(0, lead, MoveValidator.KIND_SAME, info.pattern),
+                new TrickPlay(1, follow, result.kind, result.pattern)), ctx));
     }
 
     // ---------- 2.2 叫分 ----------

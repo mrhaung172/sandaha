@@ -151,7 +151,7 @@ public class RoomActor {
                 s.score = 0;
                 if (!robot) emptyAt = 0;
                 seats.set(i, s);
-                if (i == 0 || (seats.get(ownerSeat) == null)) {
+                if (i == ownerSeat || seats.get(ownerSeat) == null) {
                     ownerSeat = i;
                     ownerUserId = userId;
                     s.ready = !robot;
@@ -234,6 +234,7 @@ public class RoomActor {
         this.firstBidSeat = snap.firstBidSeat;
         this.deadline = snap.deadline;
         this.eventSeq = snap.eventSeq;
+        this.lastRoundStartedAt = snap.roundStartedAt > 0 ? snap.roundStartedAt : snap.savedAt;
         for (int i = 0; i < 4; i++) seats.set(i, null);
         if (snap.seats != null) {
             for (RoomSnapshot.SeatSnapshot ss : snap.seats) {
@@ -265,6 +266,7 @@ public class RoomActor {
         rs.firstBidSeat = firstBidSeat;
         rs.deadline = deadline;
         rs.eventSeq = eventSeq;
+        rs.roundStartedAt = lastRoundStartedAt;
         rs.game = game;
         rs.savedAt = System.currentTimeMillis();
         for (Seat s : seats) {
@@ -380,13 +382,15 @@ public class RoomActor {
         m.put("firstBidSeat", game.firstBidSeat);
         m.put("currentLowest", game.currentLowest);
         m.put("currentBidder", game.currentBidder);
+        if (game.phase == GamePhase.BIDDING && game.currentBidder == seatIdx) {
+            m.put("forced", game.isForcedBid(seatIdx));
+        }
         m.put("bidActions", game.bidActions);
         putIfNotNull(m, "trump", game.trump);
         m.put("hand", new ArrayList<>(game.hands.get(seatIdx)));
         m.put("handCounts", handCounts());
-        boolean showBottom = seatIdx == game.dealerSeat
-                && (game.phase == GamePhase.DECLARE_TRUMP || game.phase == GamePhase.BURY_BOTTOM);
-        if (showBottom) {
+        // 收底后是庄家拿到的底牌，扣底后是庄家实际扣下的 8 张。只发给庄家本人。
+        if (seatIdx == game.dealerSeat) {
             m.put("bottom", new ArrayList<>(game.bottom));
         }
         List<Map<String, Object>> trick = new ArrayList<>();
@@ -454,6 +458,14 @@ public class RoomActor {
         if (of != null) of.cancel(false);
         boolean active = game != null && !"FINISHED".equals(status) && game.phase != GamePhase.FINISHED;
         if (active) {
+            // 重启后首位真人回桌才恢复计时，其余未回桌的真人按离线规则处理。
+            if (cleanupFuture != null) {
+                cleanupFuture.cancel(false);
+                cleanupFuture = null;
+                for (Seat other : seats) {
+                    if (!other.robot && !other.online && game.trustee[other.seat] == 0) scheduleOfflineTrustee(other.seat);
+                }
+            }
             long now = System.currentTimeMillis();
             if (game.lastActionAt != null && idx < game.lastActionAt.length) {
                 game.lastActionAt[idx] = now;
@@ -461,6 +473,7 @@ public class RoomActor {
             if (game.trustee[idx] == 1) {
                 game.applyTrustee(idx, false);
                 broadcast(Protocol.TRUSTEE_STATE, Maps.map("seat", idx, "auto", false));
+                recordEvent("TRUSTEE", Maps.map("seat", idx, "auto", false), false);
             }
             // 回到对局时若轮到该玩家，重置完整回合计时，避免离线/恢复后的旧 deadline 立即触发自动操作
             if (game.actorSeat() == idx) resetDeadlineForActor();
@@ -582,6 +595,7 @@ public class RoomActor {
         for (int s = 0; s < 4; s++) {
             Seat st = seats.get(s);
             if (st != null && !st.robot) {
+                if (!st.online) scheduleOfflineTrustee(s);
                 sendToSeat(s, Protocol.DEAL, Maps.map("seat", s, "hand", new ArrayList<>(game.hands.get(s)),
                         "handCounts", handCounts(), "firstBidSeat", fbs, "deadline", deadline, "roundNo", roundNo));
             }
@@ -769,7 +783,7 @@ public class RoomActor {
                 "seat", seat, "cardIds", new ArrayList<>(out.actualCards),
                 "kind", out.kind, "kindLabel", kindLabel(out.kind),
                 "downgraded", out.downgraded, "auto", auto,
-                "handCounts", handCounts(), "trickNo", game.trickNo);
+                "handCounts", handCounts(), "trickNo", out.trickCompleted ? out.completedTrick.trickNo : game.trickNo);
         putIfNotNull(cardEv, "pattern", patternSummary(out.pattern));
         recordEvent("PLAY", cardEv, auto);
         broadcast(Protocol.CARD_PLAYED, cardEv);
@@ -1065,8 +1079,6 @@ public class RoomActor {
 
     private void doDeleteRoom(long userId, int reqSeq) {
         cancelTimers();
-        for (ScheduledFuture<?> f : offlineTimers.values()) f.cancel(false);
-        offlineTimers.clear();
         status = "ABORTED";
         if (reqSeq >= 0) {
             sessions.send(userId, Protocol.ACK, "", Maps.map("reqSeq", reqSeq, "ok", true));
@@ -1160,8 +1172,6 @@ public class RoomActor {
             if (!otherHuman) {
                 status = "ABORTED";
                 cancelTimers();
-                for (ScheduledFuture<?> f : offlineTimers.values()) f.cancel(false);
-                offlineTimers.clear();
                 seats.set(seat, null);
                 emptyAt = System.currentTimeMillis();
                 try {
@@ -1192,6 +1202,8 @@ public class RoomActor {
         turnToken++;
         if (turnTimer != null) { turnTimer.cancel(false); turnTimer = null; }
         if (autoFuture != null) { autoFuture.cancel(false); autoFuture = null; }
+        for (ScheduledFuture<?> f : offlineTimers.values()) f.cancel(false);
+        offlineTimers.clear();
     }
 
     /** 当前阶段单回合时限（秒） */
@@ -1296,7 +1308,7 @@ public class RoomActor {
         if (token != turnToken || game == null || game.actorSeat() != actor) return;
         try {
             switch (game.phase) {
-                case BIDDING -> doBid(actor, 0, true, null, -1);
+                case BIDDING -> doBid(actor, game.isForcedBid(actor) ? 70 : 0, true, null, -1);
                 case DECLARE_TRUMP -> doDeclare(actor, "SPADE", true, null, -1);
                 case BURY_BOTTOM -> {
                     List<Integer> h = new ArrayList<>(game.hands.get(actor));
@@ -1308,16 +1320,8 @@ public class RoomActor {
                         doPlay(actor, List.of(h.get(0)), true, null, -1);
                     } else {
                         TrickPlay lead = game.currentTrick.get(0);
-                        int group = lead.pattern.group;
-                        int need = lead.cardIds.size();
-                        List<Integer> same = new ArrayList<>();
-                        for (int id : h) if (game.ctx.group(id) == group) same.add(id);
-                        List<Integer> mv = new ArrayList<>(same);
-                        if (mv.size() < need) {
-                            for (int id : h) if (!mv.contains(id) && mv.size() < need) mv.add(id);
-                        }
-                        if (mv.size() > need) mv = new ArrayList<>(mv.subList(0, need));
-                        doPlay(actor, mv, true, null, -1);
+                        var info = new MoveValidator.LeadInfo(lead.pattern.group, lead.cardIds.size(), lead.pattern);
+                        doPlay(actor, MoveValidator.generateFollowMoves(h, info, game.ctx, 1).getFirst(), true, null, -1);
                     }
                 }
                 default -> {
@@ -1338,15 +1342,9 @@ public class RoomActor {
         for (Seat s : seats) if (s != null) s.online = false;
         if (game == null) return;
         if (game.phase == GamePhase.FINISHED) {
-            status = "FINISHED";
-            try {
-                SnapshotData snap = buildSnapshotData();
-                SettleData sd = buildSettleData();
-                PersistOp op = persist.addSettle(null, snap, sd);
-                persist.await(op, 2000);
-            } catch (Exception e) {
-                System.err.println("[recover] re-settle failed " + roomId + ": " + e.getMessage());
-            }
+            // 已结束的快照与战绩、积分一起提交过。仅回放末手才结束的牌局需要结算。
+            if ("FINISHED".equals(status)) nextFirstBidSeat = game.settlement.nextFirstBidSeat;
+            else finalizeGame();
             return;
         }
         status = "PLAYING";
@@ -1383,8 +1381,6 @@ public class RoomActor {
         disposed = true;
         cancelTimers();
         if (cleanupFuture != null) cleanupFuture.cancel(false);
-        for (ScheduledFuture<?> f : offlineTimers.values()) f.cancel(false);
-        offlineTimers.clear();
     }
 
     // ====================== 可出牌提示 ======================

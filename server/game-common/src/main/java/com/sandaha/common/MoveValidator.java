@@ -1,6 +1,7 @@
 package com.sandaha.common;
 
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.Comparator;
 import java.util.HashMap;
 import java.util.HashSet;
@@ -48,12 +49,11 @@ public final class MoveValidator {
         v.kind = KIND_SAME;
         v.pattern = p;
         if (p.isThrow) {
-            if (!isThrowMax(cardIds, ctx, otherHands)) {
-                int lowest = lowestCard(cardIds, ctx);
-                v.cardIds = new ArrayList<>(List.of(lowest));
+            List<Integer> failed = failedThrowUnit(cardIds, ctx, otherHands);
+            if (!failed.isEmpty()) {
+                v.cardIds = failed;
                 v.downgraded = true;
-                v.pattern = PatternParser.parse(v.cardIds, ctx);
-                v.kind = KIND_SAME;
+                v.pattern = PatternParser.parse(failed, ctx);
             }
         }
         return v;
@@ -120,113 +120,69 @@ public final class MoveValidator {
         return new LeadInfo(p.group, p.cards, p);
     }
 
-    public static int lowestCard(List<Integer> cardIds, TrumpContext ctx) {
-        int best = cardIds.get(0);
-        for (int id : cardIds) {
-            if (ctx.weight(id) < ctx.weight(best) || (ctx.weight(id) == ctx.weight(best) && id < best)) best = id;
-        }
-        return best;
-    }
-
-    /** 甩牌最大性校验：拆分比较单元（对子必须是同花色同点数两张），任何一家同门能管住任一单元则失败。 */
     public static boolean isThrowMax(List<Integer> cardIds, TrumpContext ctx, List<List<Integer>> otherHands) {
-        int group = ctx.group(cardIds.get(0));
-        int maxL = ctx.maxLevelOfGroup(group);
-        int[] pairsAt = new int[TrumpContext.MAX_LEVELS];
-        int[] singlesAt = new int[TrumpContext.MAX_LEVELS];
-        Map<Integer, Integer> typeCounts = new HashMap<>();
-        for (int id : cardIds) typeCounts.merge(id / 2, 1, Integer::sum);
-        for (Map.Entry<Integer, Integer> e : typeCounts.entrySet()) {
-            int lv = ctx.levelIdx(e.getKey() * 2);
-            if (e.getValue() >= 2) pairsAt[lv]++;
-            else singlesAt[lv]++;
-        }
-        List<int[]> otherPairs = new ArrayList<>();
-        List<int[]> otherHas = new ArrayList<>();
-        if (otherHands != null) {
-            for (List<Integer> h : otherHands) {
-                if (h == null) continue;
-                int[] pAt = new int[TrumpContext.MAX_LEVELS];
-                int[] has = new int[TrumpContext.MAX_LEVELS];
-                Map<Integer, Integer> tc = new HashMap<>();
-                for (int id : h) if (ctx.group(id) == group) tc.merge(id / 2, 1, Integer::sum);
-                for (Map.Entry<Integer, Integer> e : tc.entrySet()) {
-                    int lv = ctx.levelIdx(e.getKey() * 2);
-                    has[lv] = 1;
-                    if (e.getValue() >= 2) pAt[lv]++;
-                }
-                otherPairs.add(pAt);
-                otherHas.add(has);
-            }
-        }
-        // 拆分拖拉机段（优先按最长连续段；同花色对子才算一对）
-        int l = 0;
-        while (l <= maxL) {
-            if (pairsAt[l] >= 1) {
-                int start = l;
-                while (l <= maxL && pairsAt[l] >= 1) l++;
-                int len = l - start;
-                if (len >= 2) {
-                    int top = l - 1;
-                    if (canBeatTractorTypes(otherPairs, len, top, maxL)) return false;
-                    for (int k = start; k < l; k++) pairsAt[k]--;
-                }
-            } else {
-                l++;
-            }
-        }
-        for (int lv = 0; lv <= maxL; lv++) {
-            while (pairsAt[lv] > 0) {
-                if (canBeatPairTypes(otherPairs, lv, maxL)) return false;
-                pairsAt[lv]--;
-            }
-            for (int i = 0; i < singlesAt[lv]; i++) {
-                if (canBeatSingleCards(otherHas, lv, maxL)) return false;
-            }
-        }
-        return true;
+        return failedThrowUnit(cardIds, ctx, otherHands).isEmpty();
     }
 
-    private static boolean canBeatSingleCards(List<int[]> othersHas, int level, int maxL) {
-        for (int[] has : othersHas) {
-            for (int l = level + 1; l <= maxL; l++) if (has[l] > 0) return true;
-        }
-        return false;
-    }
-
-    private static boolean canBeatPairTypes(List<int[]> othersPairs, int level, int maxL) {
-        for (int[] oc : othersPairs) {
-            for (int l = level + 1; l <= maxL; l++) if (oc[l] > 0) return true;
-        }
-        return false;
-    }
-
-    private static boolean canBeatTractorTypes(List<int[]> othersPairs, int len, int topLevel, int maxL) {
-        for (int[] oc : othersPairs) {
-            for (int s = 0; s + len - 1 <= maxL; s++) {
-                int top = s + len - 1;
-                if (top <= topLevel) continue;
-                boolean ok = true;
-                for (int k = s; k <= top; k++) {
-                    if (oc[k] < 1) { ok = false; break; }
+    /** 返回被管住的最小完整单元。先按张数，再按等级，不能把对子或连对拆成单张。 */
+    private static List<Integer> failedThrowUnit(List<Integer> cards, TrumpContext ctx, List<List<Integer>> others) {
+        int group = ctx.group(cards.get(0));
+        int maxLevel = ctx.maxLevelOfGroup(group);
+        // 记录其他各家能出的同门单张、对子和各长度连对的最高等级，不能跨玩家拼对或连对。
+        int[] maxTop = new int[cards.size() + 1];
+        Arrays.fill(maxTop, -1);
+        for (List<Integer> hand : others) {
+            boolean[] paired = new boolean[maxLevel + 1];
+            for (int id : hand) {
+                if (ctx.group(id) != group) continue;
+                int level = ctx.levelIdx(id);
+                maxTop[1] = Math.max(maxTop[1], level);
+                if (hand.contains(id ^ 1)) paired[level] = true;
+            }
+            int run = 0;
+            for (int level = 0; level <= maxLevel; level++) {
+                run = paired[level] ? run + 1 : 0;
+                for (int len = 1; len <= run && 2 * len <= cards.size(); len++) {
+                    maxTop[2 * len] = Math.max(maxTop[2 * len], level);
                 }
-                if (ok) return true;
             }
         }
-        return false;
+
+        // 同级不同花色的对子只取一对组成最长连对，其余仍为独立对子。
+        List<List<Integer>> units = new ArrayList<>();
+        Map<Integer, List<Integer>> pairs = new HashMap<>();
+        for (int id : cards) {
+            int mate = id ^ 1; // 同花色同点数的另一副牌
+            if (!cards.contains(mate)) {
+                units.add(List.of(id));
+            } else if (id < mate) {
+                List<Integer> pair = List.of(id, mate);
+                if (pairs.putIfAbsent(ctx.levelIdx(id), pair) != null) units.add(pair);
+            }
+        }
+        for (int level = 0; level <= maxLevel; level++) {
+            if (!pairs.containsKey(level)) continue;
+            List<Integer> run = new ArrayList<>(pairs.get(level));
+            while (pairs.containsKey(level + 1)) run.addAll(pairs.get(++level));
+            units.add(run);
+        }
+        return units.stream()
+                .filter(unit -> maxTop[unit.size()] > ctx.levelIdx(unit.getLast()))
+                .min(Comparator.comparingInt(List<Integer>::size).thenComparingInt(unit -> ctx.levelIdx(unit.getLast())))
+                .orElse(List.of());
     }
 
     // ====================== 可出牌提示 / 着法生成 ======================
 
     public record FollowHint(List<Integer> selectable, List<Integer> mandatory) {}
 
+    public record TypeChoiceResult(List<List<Integer>> types, List<int[]> vectors, PatternParser.StructScore best) {}
+
     /**
      * 计算跟牌时哪些手牌可能被合法选中（用于客户端把不能出的牌置灰不可选）。
      * 首门不足：全部手牌都可能作为补齐牌，其中首门牌必选（mandatory）。
      * 首门充足：只有首门牌可能出，且必须是某个达到最大结构评分的组合成员。
      */
-    public record TypeChoiceResult(List<List<Integer>> types, List<int[]> vectors, PatternParser.StructScore best) {}
-
     public static FollowHint selectableFollow(List<Integer> hand, LeadInfo lead, TrumpContext ctx) {
         int need = lead.cards;
         List<Integer> hg = new ArrayList<>();
@@ -234,17 +190,19 @@ public final class MoveValidator {
         if (hg.size() < need) {
             return new FollowHint(new ArrayList<>(hand), new ArrayList<>(hg));
         }
-        TypeChoiceResult res = enumerateBestTypeSelections(hg, ctx, need, lead.pattern);
-        boolean[] usedType = new boolean[res.types().size()];
+        // 只要有一个散牌位置，每张首门牌都能进入某个合法组合，不能从截断的候选集推断。
+        if (need % 2 == 1) return new FollowHint(hg, List.of());
+        List<Integer> paired = hg.stream().filter(id -> hg.contains(id ^ 1)).toList();
+        if (paired.size() < need) return new FollowHint(hg, List.of());
+        if (lead.pattern.tractorLengths.isEmpty()) return new FollowHint(paired, List.of());
+
+        // 只剩全对子跟连对，最多从 10 对中选若干对。
+        TypeChoiceResult res = enumerateBestTypeSelections(paired, ctx, need, lead.pattern);
+        Set<Integer> selectable = new HashSet<>();
         for (int[] v : res.vectors()) {
-            for (int i = 0; i < v.length; i++) if (v[i] > 0) usedType[i] = true;
+            for (int i = 0; i < v.length; i++) if (v[i] > 0) selectable.addAll(res.types().get(i));
         }
-        List<Integer> selectable = new ArrayList<>();
-        for (int i = 0; i < usedType.length; i++) {
-            if (usedType[i]) selectable.addAll(res.types().get(i));
-        }
-        if (selectable.isEmpty()) selectable.addAll(hg);
-        return new FollowHint(selectable, List.of());
+        return new FollowHint(new ArrayList<>(selectable), List.of());
     }
 
     /**

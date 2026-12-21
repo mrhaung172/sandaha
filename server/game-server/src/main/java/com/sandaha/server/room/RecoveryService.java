@@ -13,6 +13,7 @@ import org.springframework.stereotype.Component;
 
 import java.io.ByteArrayInputStream;
 import java.io.ByteArrayOutputStream;
+import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.util.List;
 import java.util.Map;
@@ -65,9 +66,9 @@ public class RecoveryService implements ApplicationRunner {
         for (Map<String, Object> row : rows) {
             try {
                 byte[] blob = (byte[]) row.get("state_blob");
-                String json = gunzip(blob);
-                RoomSnapshot snap = mapper.readValue(json, RoomSnapshot.class);
+                RoomSnapshot snap = mapper.readValue(gunzip(blob), RoomSnapshot.class);
                 if (snap.roomId == null || snap.seats == null || snap.seats.isEmpty()) continue;
+                if ("PLAYING".equals(snap.status)) replayAfterSnapshot(snap);
                 RoomActor actor = new RoomActor(snap.roomId, snap.roomCode, snap.baseStake, snap.fillAi,
                         sessions, persist, mapper, props, scheduler, roomManager, roomManager.virtualExecutor());
                 actor.restore(snap);
@@ -77,6 +78,28 @@ public class RecoveryService implements ApplicationRunner {
             } catch (Exception e) {
                 System.err.println("[recovery] skip room " + row.get("room_id") + ": " + e.getMessage());
             }
+        }
+    }
+
+    /** 关键事件和快照同事务写入。只需补上快照之后已落库的普通动作，不再运行 AI 或重新广播。 */
+    void replayAfterSnapshot(RoomSnapshot snap) throws IOException {
+        var game = snap.game;
+        var events = jdbc.queryForList(
+                "SELECT event_seq, event_type, payload FROM t_game_event WHERE game_id=? AND event_seq>? ORDER BY event_seq",
+                game.gameId, snap.eventSeq);
+        for (var event : events) {
+            int seq = ((Number) event.get("event_seq")).intValue();
+            if (seq != snap.eventSeq + 1) throw new IOException("对局事件不连续，缺少 #" + (snap.eventSeq + 1));
+            var data = mapper.readTree((byte[]) event.get("payload"));
+            switch ((String) event.get("event_type")) {
+                case "BID" -> game.bid(data.required("seat").intValue(), data.required("score").intValue());
+                case "PLAY" -> game.play(data.required("seat").intValue(),
+                        List.of(mapper.treeToValue(data.required("cardIds"), Integer[].class)));
+                case "TRUSTEE" -> game.applyTrustee(data.required("seat").intValue(), data.required("auto").booleanValue());
+                case "TRICK_RESULT" -> { } // 第四手 PLAY 已完成判胜和计分
+                default -> throw new IOException("未知快照后事件 " + event.get("event_type"));
+            }
+            snap.eventSeq = seq;
         }
     }
 

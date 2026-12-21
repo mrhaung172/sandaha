@@ -25,6 +25,10 @@ public final class TrickResolver {
         if (chKill && !incKill) return leadGroup != 0;
         if (!chKill && incKill) return false;
         if (challenger.pattern == null || incumbent.pattern == null) return false;
+        // 甩牌已逐单元通过最大性校验。同门跟牌多出对子或连对也不能反压。
+        if (incumbent.pattern.isThrow) return false;
+        // 跟牌允许降级，但拆开的短连对不能按总对数与完整的长连对比点数。
+        if (!PatternParser.structureCovers(challenger.pattern, incumbent.pattern)) return false;
         return Pattern.compareStrength(challenger.pattern, incumbent.pattern) > 0;
     }
 }

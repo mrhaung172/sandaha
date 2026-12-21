@@ -111,7 +111,7 @@
 
       <!-- 扣底 -->
       <ActionBar
-        v-else-if="g.phase === 'BURY_BOTTOM' && store.canBury && !isTrustee"
+        v-else-if="store.canBury"
         status="选 8 张牌扣底"
         :timer-sec="mySec"
         :urgent="urgent"
@@ -124,9 +124,9 @@
       </ActionBar>
 
       <!-- 出牌 -->
-      <ActionBar v-else-if="store.canPlay" :status="playHint" :timer-sec="mySec" :urgent="urgent">
+      <ActionBar v-else-if="store.canPlay" :status="store.play.status" :timer-sec="mySec" :urgent="urgent">
         <button class="btn-ghost" :disabled="store.ui.selected.length <= g.mandatory.length" @click="store.clearSelection()">清空</button>
-        <button class="btn-gold play-btn" :disabled="!canSubmit" @click="store.playSelected()">
+        <button class="btn-gold play-btn" :disabled="!store.canSubmit" @click="store.playSelected()">
           出牌<template v-if="g.mustPlayCount"> {{ store.ui.selected.length }}/{{ g.mustPlayCount }}</template>
         </button>
         <button class="btn-ghost" @click="store.hintSelect()">提示</button>
@@ -224,6 +224,7 @@ const showTracker = ref(wideScreen())
 const trackerRef = ref<HTMLElement | null>(null)
 const trackerBtnRef = ref<HTMLElement | null>(null)
 const showSurrender = ref(false)
+watch(() => store.canSurrender, can => { if (!can) showSurrender.value = false })
 
 const TRUMPS = [
   { key: 'SPADE', label: '黑桃', symbol: '♠', red: false },
@@ -281,19 +282,9 @@ function suitCount(key: string) {
 }
 
 // ---------- 出牌 ----------
-const canSubmit = computed(() => {
-  const n = store.ui.selected.length
-  if (!n) return false
-  return g.mustPlayCount === 0 || n === g.mustPlayCount
-})
-const playHint = computed(() => {
-  if (!g.mustPlayCount) return '首出：任意牌型'
-  if (g.mandatory.length) return '首门不足，必出牌已选中'
-  return '跟牌：只能出亮着的牌'
-})
 const disabledIds = computed(() => {
-  if (!store.canPlay || !Array.isArray(g.selectable)) return null
-  const allow = new Set(g.selectable)
+  if (!store.canPlay) return null
+  const allow = new Set(store.play.allowed)
   return g.hand.filter((id) => !allow.has(id))
 })
 const waitText = computed(() => {
@@ -370,12 +361,12 @@ watch(mySec, (v) => {
 // ---------- 快捷键（桌面）：Enter 出牌/扣底，Space 提示，Esc 清空 ----------
 function onKey(e: KeyboardEvent) {
   const tag = (e.target as HTMLElement)?.tagName
-  if (tag === 'INPUT' || tag === 'TEXTAREA') return
+  if (tag === 'INPUT' || tag === 'TEXTAREA' || document.querySelector('.modal-mask, .tb-menu, .reconnect-mask')) return
   if (store.canPlay) {
-    if (e.key === 'Enter' && canSubmit.value) { e.preventDefault(); store.playSelected() }
+    if (e.key === 'Enter' && store.canSubmit) { e.preventDefault(); store.playSelected() }
     else if (e.key === ' ') { e.preventDefault(); store.hintSelect() }
     else if (e.key === 'Escape') store.clearSelection()
-  } else if (store.canBury && !isTrustee.value) {
+  } else if (store.canBury) {
     if (e.key === 'Enter' && store.ui.burySelected.length === 8) { e.preventDefault(); store.confirmBury() }
     else if (e.key === 'Escape') store.ui.burySelected = []
   }

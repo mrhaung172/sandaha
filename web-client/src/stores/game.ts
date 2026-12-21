@@ -1,7 +1,8 @@
 import { defineStore, acceptHMRUpdate } from 'pinia'
 import { computed, reactive, ref } from 'vue'
 import { ws } from '../api/ws'
-import { sortHand, cardGroup, cardLevel, CARD_BY_ID } from '../data/cards'
+import { sortHand, cardGroup } from '../data/cards'
+import { playOptions } from '../games/sandaha/play'
 import { sfx } from '../game/audio'
 import { announceBid, announceCardPlay } from '../game/voice'
 
@@ -76,118 +77,6 @@ function loadPausedRoom(): PausedRoomInfo | null {
   return null
 }
 
-// ---------- 出牌提示：合法选牌计算（与服务端 MoveValidator/PatternParser 一致） ----------
-function hintCost(id: number, trump: string | null): number {
-  const c = CARD_BY_ID[id]
-  let cost = 0
-  if (cardGroup(id, trump) === 0) cost += 1000
-  if (c) cost += c.points * 50 + cardLevel(id, trump)
-  return cost
-}
-
-function matchTractors(leadLengths: number[], candLengths: number[]): number {
-  const rem = [...candLengths]
-  let matched = 0
-  for (const need of leadLengths) {
-    for (let j = 0; j < rem.length; j++) {
-      if (rem[j] >= need) {
-        rem[j] -= need
-        matched += need
-        break
-      }
-    }
-  }
-  return matched
-}
-
-/** 从首门手牌中选 need 张，达到规则要求的最大结构评分（拖拉机/对子优先），同分取低代价牌 */
-function pickBestFollow(hg: number[], need: number, leadTractors: number[], trump: string | null): number[] {
-  const byType = new Map<number, number[]>()
-  for (const id of hg) {
-    const key = Math.floor(id / 2)
-    const arr = byType.get(key)
-    if (arr) arr.push(id)
-    else byType.set(key, [id])
-  }
-  const types = [...byType.values()].map((cards) => ({
-    cards: [...cards].sort((a, b) => a - b),
-    level: cardLevel(cards[0], trump)
-  }))
-  const t = types.length
-  const avail = types.map((x) => Math.min(2, x.cards.length))
-  const levels = types.map((x) => x.level)
-  const suffix = new Array<number>(t + 1).fill(0)
-  for (let i = t - 1; i >= 0; i--) suffix[i] = suffix[i + 1] + avail[i]
-  const chosen = new Array<number>(t).fill(0)
-  let bestMatched = -1
-  let bestPairs = -1
-  let bestCost = Infinity
-  let bestVec: number[] | null = null
-  let nodes = 0
-
-  const evaluate = () => {
-    const pairsAt = new Array<number>(15).fill(0)
-    let totalPairs = 0
-    let cost = 0
-    for (let i = 0; i < t; i++) {
-      const c = chosen[i]
-      if (!c) continue
-      if (c === 2) {
-        pairsAt[levels[i]]++
-        totalPairs++
-      }
-      for (let k = 0; k < c; k++) cost += hintCost(types[i].cards[k], trump)
-    }
-    const candTractors: number[] = []
-    let l = 0
-    while (l < pairsAt.length) {
-      if (pairsAt[l] >= 1) {
-        const start = l
-        while (l < pairsAt.length && pairsAt[l] >= 1) l++
-        const len = l - start
-        if (len >= 2) candTractors.push(len)
-      } else {
-        l++
-      }
-    }
-    candTractors.sort((a, b) => b - a)
-    const matched = matchTractors(leadTractors, candTractors)
-    const better = matched > bestMatched
-      || (matched === bestMatched && (totalPairs > bestPairs
-        || (totalPairs === bestPairs && cost < bestCost)))
-    if (better) {
-      bestMatched = matched
-      bestPairs = totalPairs
-      bestCost = cost
-      bestVec = chosen.slice()
-    }
-  }
-
-  const dfs = (idx: number, remaining: number) => {
-    if (nodes++ > 250000) return
-    if (remaining === 0) {
-      evaluate()
-      return
-    }
-    if (idx >= t || suffix[idx] < remaining) return
-    const maxTake = Math.min(avail[idx], remaining)
-    for (let c = 0; c <= maxTake; c++) {
-      chosen[idx] = c
-      dfs(idx + 1, remaining - c)
-    }
-    chosen[idx] = 0
-  }
-  dfs(0, need)
-
-  if (!bestVec) return hg.slice(0, need)
-  const vec = bestVec
-  const out: number[] = []
-  for (let i = 0; i < t; i++) {
-    for (let k = 0; k < vec[i]; k++) out.push(types[i].cards[k])
-  }
-  return out
-}
-
 export const useGameStore = defineStore('game', () => {
   // ---------- 登录/连接 ----------
   const token = ref('')
@@ -212,7 +101,6 @@ export const useGameStore = defineStore('game', () => {
   let enteringMode: 'auto' | 'solo' | 'room' = 'auto'
   let expectingRoomEntry = false
   let resumeRoomId = ''
-  let resumeTimer: any = null
   let toastTimer: any = null
   let finishSeq = 0
   let trickToken = 0
@@ -305,11 +193,17 @@ export const useGameStore = defineStore('game', () => {
   const isDealer = computed(() => game.dealerSeat === room.yourSeat)
   const myTurn = computed(() => game.phase === 'PLAYING' && game.turnSeat === room.yourSeat)
   const canPlay = computed(() => myTurn.value && game.trustee[room.yourSeat] !== 1)
-  const canBury = computed(() => game.phase === 'BURY_BOTTOM' && isDealer.value)
+  const playPending = ref(false)
+  const play = computed(() => playOptions(
+    game.hand, ui.selected, game.trump, game.leadGroup, game.mustPlayCount,
+    game.currentTrick[0]?.pattern?.tractorLengths ?? [], game.selectable
+  ))
+  const canSubmit = computed(() => canPlay.value && wsStatus.value === 'open' && !playPending.value && play.value.canSubmit)
+  const canBury = computed(() => game.phase === 'BURY_BOTTOM' && isDealer.value && game.trustee[room.yourSeat] !== 1)
   const isMyBidTurn = computed(() => game.phase === 'BIDDING' && game.currentBidder === room.yourSeat)
   const isMyDeclareTurn = computed(() => game.phase === 'DECLARE_TRUMP' && isDealer.value)
   const canSurrender = computed(() => {
-    if (!isDealer.value) return false
+    if (!isDealer.value || game.trustee[room.yourSeat] === 1) return false
     if (game.surrender) return false
     if (game.phase === 'DECLARE_TRUMP' || game.phase === 'BURY_BOTTOM') return true
     return game.phase === 'PLAYING' && !game.firstPlayDone && game.currentTrick.length === 0
@@ -649,6 +543,7 @@ export const useGameStore = defineStore('game', () => {
   }
 
   function resetGameState() {
+    playPending.value = false
     finishSeq++
     trickToken++
     game.tablePlays = []
@@ -695,7 +590,6 @@ export const useGameStore = defineStore('game', () => {
   }
 
   function goLobbyLocal() {
-    clearTimeout(resumeTimer)
     expectingRoomEntry = false
     enteringMode = 'auto'
     view.value = 'lobby'
@@ -802,14 +696,12 @@ export const useGameStore = defineStore('game', () => {
       }
       return
     }
-    if (canPlay.value) {
+    if (canPlay.value && !playPending.value) {
       if (game.mandatory.includes(id)) {
         toast('该牌为必出牌，不能取消', 'info', 1200)
         return
       }
-      if (Array.isArray(game.selectable) && !game.selectable.includes(id)) {
-        return
-      }
+      if (!play.value.allowed.includes(id)) return
       const idx = ui.selected.indexOf(id)
       if (idx >= 0) {
         ui.selected.splice(idx, 1)
@@ -833,59 +725,16 @@ export const useGameStore = defineStore('game', () => {
     ui.selected = [...game.mandatory]
   }
   function hintSelect() {
-    if (!canPlay.value) return
-    const hand = game.hand
-    if (!hand.length) return
-    const trump = game.trump
-    const need = game.mustPlayCount
-    let chosen: number[]
-    if (game.leadGroup < 0 || need <= 0) {
-      // 首出：任选一张单张都合法，提示最小代价的一张
-      let best = hand[0]
-      let bestCost = hintCost(best, trump)
-      for (const id of hand) {
-        const cost = hintCost(id, trump)
-        if (cost < bestCost || (cost === bestCost && id < best)) {
-          best = id
-          bestCost = cost
-        }
-      }
-      chosen = [best]
-    } else {
-      const hg = hand.filter((id) => cardGroup(id, trump) === game.leadGroup)
-      if (hg.length < need) {
-        // 首门不足：首门牌全出，再按低代价补齐
-        chosen = [...hg]
-        const picked = new Set(chosen)
-        const fillers = hand
-          .filter((id) => !picked.has(id))
-          .sort((a, b) => hintCost(a, trump) - hintCost(b, trump) || a - b)
-        for (const id of fillers) {
-          if (chosen.length >= need) break
-          chosen.push(id)
-        }
-      } else {
-        // 首门充足：仅从服务端可选牌中挑选，并满足最大结构评分
-        const allowed = Array.isArray(game.selectable) ? new Set(game.selectable) : null
-        const pool = allowed ? hg.filter((id) => allowed.has(id)) : hg
-        const target = pool.length >= need ? pool : hg
-        const leadPattern = game.currentTrick[0]?.pattern
-        const leadTractors: number[] = Array.isArray(leadPattern?.tractorLengths)
-          ? leadPattern.tractorLengths
-          : []
-        chosen = pickBestFollow(target, need, leadTractors, trump)
-      }
-    }
-    if (chosen.length) {
-      ui.selected = chosen
-      sfx.play('click')
-    }
+    if (!canPlay.value || playPending.value || !play.value.suggested.length) return
+    ui.selected = [...play.value.suggested]
+    sfx.play('click')
   }
   function playSelected() {
-    if (!canPlay.value || ui.selected.length === 0) return
-    // 出牌音效由 CARD_PLAYED 广播按牌型/牌值统一触发，避免点击声与落牌声叠在一起
+    if (!canSubmit.value) return
+    playPending.value = true
     ws.send(1104, { cardIds: [...ui.selected] })
   }
+
   function surrender() {
     ws.send(1105, {})
   }
@@ -919,6 +768,13 @@ export const useGameStore = defineStore('game', () => {
           localStorage.setItem(LS.nick, data.nickname)
         }
         loggedIn.value = true
+        // 恢复成功后服务端主动发房间状态和快照，不重复拉取以免清空刚选好的牌。
+        if (data.resumed === false) {
+          if (pausedRoom.value?.roomId === resumeRoomId) clearPaused()
+          goLobbyLocal()
+          toast('无法恢复原房间，请重新加入', 'info')
+          break
+        }
         if (wantCreate) {
           const wc = wantCreate
           wantCreate = null
@@ -928,26 +784,6 @@ export const useGameStore = defineStore('game', () => {
           pendingJoin = null
           ws.send(1003, { roomCode: code })
         }
-        if (view.value === 'table' && room.roomId) {
-          // 断线重连/服务重启后主动拉取一次最新房间状态与快照，避免错过恢复竞态
-          ws.send(1009, { roomId: room.roomId })
-        }
-        if (resumeRoomId) {
-          const rid = resumeRoomId
-          clearTimeout(resumeTimer)
-          resumeTimer = setTimeout(() => {
-            if (view.value === 'lobby' && resumeRoomId === rid) {
-              resumeRoomId = ''
-              expectingRoomEntry = false
-              enteringMode = 'auto'
-              localStorage.removeItem(LS.room)
-              if (pausedRoom.value?.roomId === rid) {
-                clearPaused()
-                toast('原对局已结束或不存在', 'info', 2400)
-              }
-            }
-          }, 1500)
-        }
         break
       }
       case 2001: { // ROOM_STATE
@@ -955,7 +791,6 @@ export const useGameStore = defineStore('game', () => {
         if (data.seats?.some((s: SeatInfo) => s.userId === userId.value && !s.robot)) {
           expectingRoomEntry = false
           resumeRoomId = ''
-          clearTimeout(resumeTimer)
           clearPaused()
           localStorage.setItem(LS.room, room.roomId)
           if (data.status === 'WAITING') {
@@ -1048,6 +883,7 @@ export const useGameStore = defineStore('game', () => {
         if (data.hand && game.dealerSeat === room.yourSeat) {
           const after = new Set<number>(data.hand)
           game.myBuried = game.hand.filter((id) => !after.has(id))
+          game.bottom = game.myBuried
         }
         if (data.hand) game.hand = data.hand
         if (data.handCounts) game.handCounts = data.handCounts
@@ -1064,6 +900,7 @@ export const useGameStore = defineStore('game', () => {
         break
       }
       case 2020: { // PLAY_TURN
+        playPending.value = false
         game.phase = 'PLAYING'
         game.turnSeat = data.seat
         if (data.trickNo) game.trickNo = data.trickNo
@@ -1102,6 +939,8 @@ export const useGameStore = defineStore('game', () => {
       case 2021: { // CARD_PLAYED
         const actual: number[] = data.cardIds || []
         const isLead = game.currentTrick.length === 0
+        game.firstPlayDone = true
+        game.turnSeat = -1
         if (game.awaitingNewTrick) {
           // 新一轮的第一张牌打出：清掉上一轮展示牌
           trickToken++
@@ -1121,18 +960,20 @@ export const useGameStore = defineStore('game', () => {
           game.leadGroup = -1
           game.mustPlayCount = 0
         }
-        if (data.downgraded) toast('甩牌失败，已自动降级为最小牌', 'info', 2200)
+        if (data.downgraded) toast(`甩牌失败，已改出${data.pattern.typeLabel}`, 'info', 2200)
         ui.lastPlayed = { ...data, seq: ui.playTick + 1 }
         ui.playTick++
+        // 解析器也把跟不出对子、连对时的散牌归到 isThrow，只有首出才播报甩牌。
+        const pattern = !isLead && data.pattern?.isThrow ? null : data.pattern
         sfx.playCards({
           seat: data.seat,
           yourSeat: room.yourSeat,
           cardIds: actual,
           kind: data.kind,
-          pattern: data.pattern,
+          pattern,
           trump: game.trump
         })
-        announceCardPlay({ cardIds: actual, kind: data.kind, pattern: data.pattern, trump: game.trump, isLead })
+        announceCardPlay({ cardIds: actual, kind: data.kind, pattern, trump: game.trump, isLead })
         break
       }
       case 2022: { // TRICK_RESULT
@@ -1240,6 +1081,7 @@ export const useGameStore = defineStore('game', () => {
         break
       }
       case 9001: { // ERROR
+        playPending.value = false
         const msg = data.msg || '操作失败'
         toast(msg, 'error', 2600)
         sfx.play('error')
@@ -1290,12 +1132,12 @@ export const useGameStore = defineStore('game', () => {
   }
 
   function applySnapshot(data: any) {
+    playPending.value = false
     applyRoomState(data)
     if (!data.phase) {
       // 等待中的房间快照（对局尚未开始）：停留在房间等待页
       expectingRoomEntry = false
       resumeRoomId = ''
-      clearTimeout(resumeTimer)
       clearPaused()
       if (room.roomId) localStorage.setItem(LS.room, room.roomId)
       if (room.status === 'WAITING') view.value = 'room'
@@ -1309,18 +1151,13 @@ export const useGameStore = defineStore('game', () => {
     game.firstBidSeat = data.firstBidSeat ?? 0
     game.currentLowest = data.currentLowest ?? 0
     game.currentBidder = data.currentBidder ?? -1
+    game.forcedBid = !!data.forced
     game.bidActions = data.bidActions || [-1, -1, -1, -1]
     game.trump = data.trump ?? null
     game.hand = data.hand || []
     game.handCounts = data.handCounts || [0, 0, 0, 0]
     game.bottom = data.bottom || []
-    {
-      const handSet = new Set<number>(game.hand)
-      const buriedKnown = game.dealerSeat === room.yourSeat && game.phase !== 'DECLARE_TRUMP' && game.phase !== 'BURY_BOTTOM'
-      game.myBuried = buriedKnown && game.bottom.length === 8 && !game.bottom.some((id) => handSet.has(id))
-        ? [...game.bottom]
-        : []
-    }
+    game.myBuried = isDealer.value && game.phase === 'PLAYING' ? game.bottom : []
     game.currentTrick = data.currentTrick || []
     game.tablePlays = (data.currentTrick || []).map((t: any) => ({
       seat: t.seat, cardIds: t.cardIds || [], kind: t.kind, pattern: t.pattern
@@ -1370,7 +1207,6 @@ export const useGameStore = defineStore('game', () => {
     view.value = 'table'
     localStorage.setItem(LS.room, room.roomId)
     resumeRoomId = ''
-    clearTimeout(resumeTimer)
     clearPaused()
     ui.snapshotTick++
   }
@@ -1381,7 +1217,7 @@ export const useGameStore = defineStore('game', () => {
     gateChecked, gatePassed, gateBusy, gateError, gateChallenge, pausedRoom,
     room, game, ui,
     // computed
-    sortedHand, isDealer, myTurn, canPlay, canBury, isMyBidTurn, isMyDeclareTurn, canSurrender,
+    sortedHand, isDealer, myTurn, canPlay, play, canSubmit, canBury, isMyBidTurn, isMyDeclareTurn, canSurrender,
     mySeatInfo, myRoomScore, isRoomOwner, seatScore, phaseLabel, trumpLabel,
     // actions
     init, verifyGate, login, logout, startSolo, startSoloForce, pauseAndExit, resumePausedGame, clearPaused, abandonPausedRoom,

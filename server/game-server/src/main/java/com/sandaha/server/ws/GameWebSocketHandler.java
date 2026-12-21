@@ -127,15 +127,19 @@ public class GameWebSocketHandler extends TextWebSocketHandler {
             return;
         }
         String newToken = authService.issueToken(user.id());
-        reply(us, Protocol.LOGIN_OK, "", Maps.map("reqSeq", seq, "token", newToken, "userId", user.id(),
-                "nickname", user.nickname(), "coin", user.coin()));
+        Map<String, Object> login = Maps.map("reqSeq", seq, "token", newToken, "userId", user.id(),
+                "nickname", user.nickname(), "coin", user.coin());
+        RoomActor resume = null;
         if (resumeRoomId != null && !resumeRoomId.isBlank()) {
             RoomActor room = roomManager.get(resumeRoomId);
             if (room != null && room.hasUser(user.id()) && !"ABORTED".equals(room.getStatus())) {
+                resume = room;
                 us.roomId = resumeRoomId;
-                room.onUserOnline(user.id());
             }
+            login.put("resumed", resume != null);
         }
+        reply(us, Protocol.LOGIN_OK, "", login);
+        if (resume != null) resume.onUserOnline(user.id());
     }
 
     @SuppressWarnings("unchecked")

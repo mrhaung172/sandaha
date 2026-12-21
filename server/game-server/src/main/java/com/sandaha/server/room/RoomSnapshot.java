@@ -20,6 +20,7 @@ public class RoomSnapshot {
     public GameEngine game;
     public long deadline;
     public int eventSeq;
+    public long roundStartedAt;
     public long savedAt;
 
     public static class SeatSnapshot {
