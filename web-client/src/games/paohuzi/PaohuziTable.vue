@@ -1,7 +1,7 @@
 <template>
   <TableShell
     v-if="p" class="phz" :game="gameDef('paohuzi')"
-    :active-seat="p.autoDraw ? -1 : g.turnSeat" :marker-seat="g.dealerSeat" :hand-counts="g.handCounts" :trustee="g.trustee"
+    :active-seat="isAutoStep ? -1 : g.turnSeat" :marker-seat="g.dealerSeat" :hand-counts="g.handCounts" :trustee="g.trustee"
     :deadline="g.deadline" :total-ms="25000" :in-game="g.phase === 'PLAYING'" @toggle-trustee="store.toggleTrustee()"
   >
     <template #hud>
@@ -14,13 +14,32 @@
       <button class="btn-ghost btn-sm" @click="showRiver = true">牌河</button>
     </template>
     <template #seat-bubble="{ seat }">
-      <span v-if="seat === p.source && currentCard != null" class="ph-origin" :class="{ drawn: p.drawn }">{{ p.drawn ? '摸' : '出' }}</span>
+      <div v-if="(seat === p.source && currentCard != null) || notice?.seat === seat" class="ph-badges">
+        <span v-if="notice?.seat === seat" :key="'n-' + notice.key" class="ph-act-badge" :class="actionTone(notice.action)">
+          {{ notice.action }}
+        </span>
+        <span v-if="seat === p.source && currentCard != null" class="ph-origin" :class="{ drawn: p.drawn }">
+          {{ p.drawn ? '摸' : '出' }}
+        </span>
+      </div>
     </template>
     <template #stage="{ sideOf }">
       <div class="ph-board">
         <div class="ph-stock" :aria-label="`牌墩剩 ${p.remaining} 张`">
           <b class="num">{{ p.remaining }}</b><small>牌墩</small>
         </div>
+        <transition name="ph-notice-fade">
+          <div v-if="notice" :key="notice.key" class="ph-notice" :class="actionTone(notice.action)" role="status" aria-live="polite">
+            <span class="ph-notice-who">{{ notice.mine ? '你' : name(notice.seat) }}</span>
+            <strong class="ph-notice-act">{{ noticeLabel(notice) }}</strong>
+            <span v-if="notice.cards.length" class="ph-notice-cards">
+              <span v-for="(face, i) in notice.cards" :key="i" class="ph-mini"
+                :class="{ red: red(face), hidden: face < 0, 'group-gap': i > 0 && i % 3 === 0 && notice.action === '吃' }">
+                {{ text(face) }}
+              </span>
+            </span>
+          </div>
+        </transition>
         <div v-for="(cards, seat) in p.discards" :key="seat" class="ph-lane"
           :class="['ph-' + sideOf(seat), { dropping: p.autoDraw && seat === p.source }]"
           :style="{ '--count': cards.length }">
@@ -28,7 +47,9 @@
             <span v-for="(face, i) in cards" :key="i" class="ph-mini" :class="{ red: red(face) }">{{ text(face) }}</span>
           </div>
           <div v-if="p.melds[seat].length" class="ph-groups">
-            <span v-for="(group, i) in p.melds[seat]" :key="i" class="ph-meld" :title="labels[group.kind]">
+            <span v-for="(group, i) in p.melds[seat]" :key="i" class="ph-meld"
+              :class="{ fresh: notice?.seat === seat && i === p.melds[seat].length - 1 }"
+              :title="labels[group.kind]">
               <span v-for="(face, j) in group.cards" :key="j" class="ph-mini" :class="{ red: red(face), hidden: face < 0 }">{{ text(face) }}</span>
             </span>
           </div>
@@ -45,17 +66,17 @@
         <button v-if="eats.length" class="btn-gold" @click="onEat">吃</button>
         <template v-for="(move, i) in p.choices" :key="i">
           <button v-if="move.action !== '出牌' && move.action !== '吃'" :class="move.action === '过' ? 'btn-ghost' : 'btn-gold'" @click="act(i)">
-            {{ move.action }}<template v-if="move.action === '起提'"> {{ text(move.cards[0]) }}</template>
+            {{ move.action }}
           </button>
         </template>
         <button v-if="discardable.size" class="btn-gold ph-play" :disabled="discardChoice < 0" @click="act(discardChoice)">
           {{ selected && discardChoice >= 0 ? `出 ${text(selected.face)}` : '出牌' }}
         </button>
       </ActionBar>
-      <ActionBar v-else-if="!p.autoDraw && g.turnSeat === room.yourSeat" status="托管中">
+      <ActionBar v-else-if="!isAutoStep && g.turnSeat === room.yourSeat" status="托管中">
         <button class="btn-gold btn-sm" @click="store.toggleTrustee()">取消托管</button>
       </ActionBar>
-      <ActionBar v-else-if="!p.autoDraw && g.turnSeat >= 0" :status="`等待 ${name(g.turnSeat)}`" />
+      <ActionBar v-else-if="!isAutoStep && g.turnSeat >= 0" :status="`等待 ${name(g.turnSeat)}`" />
     </template>
     <template #hand>
       <!-- 回包前保留选中的同字副本位置，避免另一次点选或拖动改变扣牌的列。 -->
@@ -132,6 +153,17 @@ import PaohuziHand from './PaohuziHand.vue'
 import { faceText as text, isRed as red, type Position } from './hand'
 import './paohuzi.css'
 
+interface ActionNotice {
+  key: number
+  seat: number
+  action: string
+  cards: number[]
+  mine: boolean
+}
+
+const NOTABLE_ACTIONS = new Set(['吃', '碰', '偎', '臭偎', '跑', '提', '起提', '胡'])
+const QUAD_ACTIONS = new Set(['跑', '提', '起提'])
+
 const store = useGameStore()
 const { game: g, room } = store
 const p = computed(() => g.paohuzi)
@@ -140,6 +172,10 @@ const name = (seat: number) => seat === room.yourSeat ? '你' : room.seats.find(
 const layoutId = computed(() => `${g.gameId}/${room.yourSeat}`)
 const selected = ref<(Position & { face: number }) | null>(null)
 const chooseEat = ref(false)
+const notice = ref<ActionNotice | null>(null)
+let noticeTimer: ReturnType<typeof setTimeout> | null = null
+
+const isAutoStep = computed(() => !!(p.value?.autoDraw || p.value?.autoAction))
 // 按钮顺序与服务端动作顺序不同，提交时保留原始下标。
 const eats = computed(() => p.value?.choices.flatMap((move, index) =>
   move.action === '吃' ? [{ index, cards: move.cards }] : []) ?? [])
@@ -157,6 +193,30 @@ const rows = computed(() => room.seats.map(s => ({
   seat: s.seat, nickname: s.nickname, robot: s.robot, delta: g.settlement.perSeatDelta[s.seat],
   total: s.score ?? 0, marker: s.seat === g.dealerSeat ? '庄' : ''
 })))
+
+function actionTone(action: string) {
+  if (action === '吃') return 'tone-chi'
+  if (action === '碰') return 'tone-peng'
+  if (action === '偎' || action === '臭偎') return 'tone-wei'
+  return 'tone-quad'
+}
+function noticeLabel(n: ActionNotice) {
+  if (n.action === '偎' && !n.mine) return '暗偎'
+  return n.action
+}
+function clearNotice() {
+  if (noticeTimer) { clearTimeout(noticeTimer); noticeTimer = null }
+  notice.value = null
+}
+function showNotice(seat: number, action: string, cards: number[], step: number) {
+  if (noticeTimer) clearTimeout(noticeTimer)
+  notice.value = { key: step, seat, action, cards, mine: seat === room.yourSeat }
+  noticeTimer = setTimeout(() => {
+    notice.value = null
+    noticeTimer = null
+  }, 2600)
+}
+
 function onEat() {
   if (eats.value.length === 1) act(eats.value[0].index)
   else chooseEat.value = true
@@ -169,15 +229,35 @@ function closePanels() {
   chooseEat.value = false
   showRiver.value = false
 }
-watch(layoutId, () => { selected.value = null })
+
+watch(layoutId, () => {
+  selected.value = null
+  clearNotice()
+})
 watch(p, (next, previous) => {
   chooseEat.value = false
   if (g.settlement || store.canPlay) showRiver.value = false
-  if (next && !g.settlement) {
-    if (!next.step) sfx.play('deal')
-    else if (previous?.step !== next.step) sfx.play(store.canPlay ? 'turn' : 'click')
+  if (!next) {
+    clearNotice()
+    return
   }
-})
+  const stepped = !previous || previous.step !== next.step
+  if (stepped && next.lastSeat >= 0 && NOTABLE_ACTIONS.has(next.lastAction)) {
+    const cards = next.lastCards?.length
+      ? next.lastCards
+      : (next.melds[next.lastSeat]?.at(-1)?.cards ?? [])
+    showNotice(next.lastSeat, next.lastAction, cards, next.step)
+  }
+  if (!g.settlement) {
+    if (!next.step) sfx.play('deal')
+    else if (stepped) {
+      if (QUAD_ACTIONS.has(next.lastAction)) sfx.play('phz-quad')
+      else if (NOTABLE_ACTIONS.has(next.lastAction)) sfx.play('phz-meld')
+      else sfx.play(store.canPlay ? 'turn' : 'click')
+    }
+  }
+}, { immediate: true })
+
 function key(e: KeyboardEvent) {
   if (e.key === 'Escape') {
     if (!store.playPending) selected.value = null
@@ -190,5 +270,8 @@ function key(e: KeyboardEvent) {
   }
 }
 onMounted(() => window.addEventListener('keydown', key))
-onBeforeUnmount(() => window.removeEventListener('keydown', key))
+onBeforeUnmount(() => {
+  clearNotice()
+  window.removeEventListener('keydown', key)
+})
 </script>

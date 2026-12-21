@@ -16,12 +16,15 @@ import static com.sandaha.common.paohuzi.PaohuziRules.*;
 
 /** 一轮只让当前有优先权的玩家操作。手牌、庄位、回合与托管由房间已有的对局状态承载。 */
 public class PaohuziRound {
+    private static final Set<String> AUTO_ACTIONS = Set.of("摸牌", "起提", "偎", "臭偎", "提", "跑");
+
     public record Choice(String action, List<Integer> cards) {
         Choice(String action) { this(action, List.of()); }
     }
     public record Offer(int seat, List<Choice> choices) {}
-    public record View(int step, int remaining, int points, int face, int source, boolean drawn, boolean autoDraw,
-                       int lastSeat, String lastAction, List<List<Meld>> melds,
+    public record View(int step, int remaining, int points, int face, int source, boolean drawn,
+                       boolean autoDraw, boolean autoAction, int lastSeat, String lastAction,
+                       List<Integer> lastCards, List<List<Meld>> melds,
                        List<List<Integer>> discards, List<Choice> choices, int winner,
                        List<Meld> winning, Score score) {}
 
@@ -38,6 +41,7 @@ public class PaohuziRound {
     public boolean drawn;
     public int lastSeat = -1;
     public String lastAction = "";
+    public List<Integer> lastCards = List.of();
     public int step;
     public int winner = -1;
     public List<Meld> winning = List.of();
@@ -76,6 +80,13 @@ public class PaohuziRound {
         return !pending.isEmpty() && pending.getFirst().choices.getFirst().action.equals("摸牌");
     }
 
+    /** 摸牌、起提、偎、臭偎、提、跑均为规则必定操作，由服务端自动执行，不让玩家手动确认。 */
+    public boolean awaitingAuto() {
+        if (pending.isEmpty()) return false;
+        var choices = pending.getFirst().choices;
+        return choices.size() == 1 && AUTO_ACTIONS.contains(choices.getFirst().action);
+    }
+
     public View view(int seat) {
         var visible = new ArrayList<List<Meld>>();
         for (int i = 0; i < 4; i++) {
@@ -84,13 +95,16 @@ public class PaohuziRound {
                     ? new Meld(Kind.WEI, List.of(-1, -1, -1)) : m).toList());
         }
         boolean autoDraw = awaitingDraw();
-        var choices = !autoDraw && !pending.isEmpty() && pending.getFirst().seat == seat
+        boolean autoAction = awaitingAuto();
+        var choices = !autoAction && !pending.isEmpty() && pending.getFirst().seat == seat
                 ? pending.getFirst().choices : List.<Choice>of();
         // 自摸成偎时只让摸牌者看这张牌，避免其他人从翻牌快照读到暗偎。
         boolean concealed = seat != source && !pending.isEmpty()
                 && pending.getFirst().choices.getFirst().action.equals("偎");
-        return new View(step, pile.size(), points(melds.get(seat)), concealed ? -2 : face, source, drawn, autoDraw, lastSeat, lastAction,
-                visible, discards, choices, winner, winning, score);
+        List<Integer> visibleLastCards = lastCards == null ? List.of()
+                : (seat != lastSeat && "偎".equals(lastAction) ? List.of(-1, -1, -1) : lastCards);
+        return new View(step, pile.size(), points(melds.get(seat)), concealed ? -2 : face, source, drawn,
+                autoDraw, autoAction, lastSeat, lastAction, visibleLastCards, visible, discards, choices, winner, winning, score);
     }
 
     public void act(GameEngine g, int seat, int version, int index) {
@@ -107,6 +121,7 @@ public class PaohuziRound {
         }
         lastSeat = seat;
         lastAction = move.action;
+        lastCards = List.of();
         if (move.action.equals("过")) {
             if (choices.stream().anyMatch(c -> c.action.equals("碰") || c.action.equals("吃"))) passed.get(seat).add(face);
             pending.removeFirst();
@@ -130,6 +145,7 @@ public class PaohuziRound {
         switch (move.action) {
             case "起提" -> {
                 int c = move.cards.getFirst();
+                lastCards = Collections.nCopies(4, c);
                 hand.removeAll(List.of(c));
                 if (!table.isEmpty()) {
                     hand.add(pile.removeFirst());
@@ -140,13 +156,18 @@ public class PaohuziRound {
             }
             case "出牌" -> {
                 int c = move.cards.getFirst();
+                lastCards = List.of(c);
                 hand.remove(Integer.valueOf(c));
                 passed.get(seat).add(c);
                 reveal(g, seat, c, false);
             }
             case "摸牌" -> reveal(g, seat, pile.removeFirst(), true);
-            case "胡" -> finish(g, seat);
+            case "胡" -> {
+                lastCards = face >= 0 ? List.of(face) : List.of();
+                finish(g, seat);
+            }
             case "吃" -> {
+                lastCards = List.copyOf(move.cards);
                 var used = new ArrayList<>(move.cards);
                 used.remove(Integer.valueOf(face));
                 for (Integer c : used) hand.remove(c);
@@ -164,6 +185,7 @@ public class PaohuziRound {
                     default -> Kind.WEI;
                 };
                 boolean quad = kind == Kind.PAO || kind == Kind.TI;
+                lastCards = Collections.nCopies(quad ? 4 : 3, face);
                 hand.removeAll(List.of(face));
                 if (quad) table.removeIf(m -> (m.kind() == Kind.PENG || m.kind() == Kind.WEI) && m.cards().getFirst() == face);
                 table.add(new Meld(kind, Collections.nCopies(quad ? 4 : 3, face)));

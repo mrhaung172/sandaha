@@ -73,11 +73,57 @@ class PaohuziRulesTest {
         p.pending.add(new PaohuziRound.Offer(0, List.of(new PaohuziRound.Choice("摸牌"))));
         p.act(g, 0, 0, 0);
         assertEquals(0, p.view(0).face());
-        assertEquals("偎", p.view(0).choices().getFirst().action());
+        assertTrue(p.awaitingAuto());
+        assertTrue(p.view(0).autoAction());
+        assertTrue(p.view(0).choices().isEmpty());
+        assertEquals("偎", p.pending.getFirst().choices().getFirst().action());
         assertEquals(-2, p.view(1).face());
         p.act(g, 0, 1, 0);
         assertEquals(List.of(0,0,0), p.view(0).melds().getFirst().getFirst().cards());
         assertEquals(List.of(-1,-1,-1), p.view(1).melds().getFirst().getFirst().cards());
+        assertEquals(List.of(0,0,0), p.view(0).lastCards());
+        assertEquals(List.of(-1,-1,-1), p.view(1).lastCards());
+    }
+
+    @Test
+    void mandatoryWeiTiQitiAndPaoAreMarkedAutoWithoutManualChoices() {
+        // 起提自动
+        var g = new GameEngine();
+        var p = new PaohuziRound();
+        g.startNewRound("Q", 1, 0, 21, 1, p);
+        g.hands.set(0, new ArrayList<>(List.of(3,3,3,3,1,2,4,5,6,7,8,9,10,11,12)));
+        p.pending.clear();
+        p.pending.add(new PaohuziRound.Offer(0, List.of(new PaohuziRound.Choice("起提", List.of(3)))));
+        assertTrue(p.awaitingAuto());
+        assertTrue(p.view(0).autoAction());
+        assertTrue(p.view(0).choices().isEmpty());
+        p.act(g, 0, p.step, 0);
+        assertEquals("起提", p.lastAction);
+        assertEquals(List.of(3,3,3,3), p.view(1).lastCards());
+
+        // 碰后别人摸到第四张触发自动跑，同时对其他玩家暴露跑牌牌面
+        g = new GameEngine();
+        p = new PaohuziRound();
+        g.startNewRound("R", 1, 0, 21, 1, p);
+        g.hands.set(0, new ArrayList<>(List.of(0,3,5,8,10,13,15,18)));
+        g.hands.set(1, new ArrayList<>(List.of(3,5,8,9,10)));
+        g.hands.set(2, new ArrayList<>(List.of(3,5,8,9,10)));
+        g.hands.set(3, new ArrayList<>(List.of(3,5,8,9,10)));
+        p.melds.get(0).add(new Meld(Kind.PENG, List.of(1,1,1)));
+        p.pile.addFirst(1);
+        p.pending.clear();
+        p.pending.add(new PaohuziRound.Offer(1, List.of(new PaohuziRound.Choice("摸牌"))));
+        g.turnSeat = 1;
+        p.act(g, 1, p.step, 0);
+        assertEquals(0, g.turnSeat);
+        assertTrue(p.awaitingAuto());
+        assertFalse(p.awaitingDraw());
+        assertTrue(p.view(0).autoAction());
+        assertTrue(p.view(0).choices().isEmpty());
+        p.act(g, 0, p.step, 0);
+        assertEquals("跑", p.lastAction);
+        assertEquals(List.of(1,1,1,1), p.view(2).lastCards());
+        assertEquals(Kind.PAO, p.melds.get(0).getFirst().kind());
     }
 
     @Test

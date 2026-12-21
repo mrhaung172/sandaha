@@ -199,7 +199,7 @@ export const useGameStore = defineStore('game', () => {
   const sortedHand = computed(() => sortHand(game.hand, game.trump))
   const isDealer = computed(() => game.dealerSeat === room.yourSeat)
   const myTurn = computed(() => game.phase === 'PLAYING' && game.turnSeat === room.yourSeat)
-  const canPlay = computed(() => myTurn.value && !game.paohuzi?.autoDraw && game.trustee[room.yourSeat] !== 1)
+  const canPlay = computed(() => myTurn.value && !game.paohuzi?.autoDraw && !game.paohuzi?.autoAction && game.trustee[room.yourSeat] !== 1)
   const playPending = ref(false)
   const play = computed(() => playOptions(
     game.hand, ui.selected, game.trump, game.leadGroup, game.mustPlayCount,

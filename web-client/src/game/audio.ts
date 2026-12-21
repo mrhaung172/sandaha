@@ -622,6 +622,18 @@ export class Sfx {
         this.tone(880, 0.12, 'sine', 0.06)
         this.tone(1320, 0.16, 'sine', 0.04, 0.09)
         break
+      case 'phz-meld':
+        this.noise(0.055, 0.06, 0, 1500)
+        this.tone(587, 0.11, 'triangle', 0.065, 0.02)
+        this.tone(784, 0.14, 'triangle', 0.055, 0.09)
+        break
+      case 'phz-quad':
+        this.noise(0.06, 0.075, 0, 1300)
+        this.noise(0.06, 0.065, 0.07, 1750)
+        this.tone(523, 0.13, 'triangle', 0.07, 0.03)
+        this.tone(659, 0.15, 'triangle', 0.065, 0.1)
+        this.tone(1047, 0.2, 'sine', 0.06, 0.17)
+        break
       case 'bid':
         this.tone(520, 0.1, 'triangle', 0.07, 0, 700)
         break

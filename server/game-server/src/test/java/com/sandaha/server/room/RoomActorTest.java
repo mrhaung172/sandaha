@@ -126,6 +126,43 @@ class RoomActorTest {
     }
 
     @Test
+    void mandatoryPaoRunsAutomaticallyWithoutManualClick() {
+        var g = restoreRound();
+        room.gameType = "paohuzi";
+        var p = new PaohuziRound();
+        g.startNewRound("auto-pao", 8, 0, 21, 10, p);
+        g.hands.set(0, new ArrayList<>(List.of(0, 2, 4, 5, 6, 7, 8, 9, 10)));
+        g.hands.set(1, new ArrayList<>(List.of(3, 5, 8)));
+        g.hands.set(2, new ArrayList<>(List.of(3, 5, 8)));
+        g.hands.set(3, new ArrayList<>(List.of(3, 5, 8)));
+        p.melds.get(0).add(new com.sandaha.common.paohuzi.PaohuziRules.Meld(
+                com.sandaha.common.paohuzi.PaohuziRules.Kind.PENG, List.of(1, 1, 1)));
+        p.pile = new ArrayList<>(List.of(1, 12));
+        p.pending.clear();
+        p.pending.add(new PaohuziRound.Offer(1, List.of(new PaohuziRound.Choice("摸牌", List.of()))));
+        g.turnSeat = 1;
+        List<Runnable> tasks = new ArrayList<>();
+        when(scheduler.schedule(any(Runnable.class), any(Instant.class))).thenAnswer(call -> {
+            tasks.add(call.getArgument(0));
+            return mock(ScheduledFuture.class);
+        });
+        room.onRecovered();
+        room.onUserOnline(1);
+        room.onUserOnline(2);
+        tasks.getLast().run(); // 1 号位自动摸出小二
+        assertThat(g.turnSeat).isZero();
+        assertThat(p.awaitingAuto()).isTrue();
+        assertThat(p.view(0).choices()).isEmpty();
+        room.handlePaohuzi(1, g.gameId, p.step, 0, 1); // 自动阶段拒绝手动点击
+        assertThat(p.step).isEqualTo(1);
+        tasks.getLast().run(); // 0 号位自动跑起小二
+        assertThat(p.lastAction).isEqualTo("跑");
+        assertThat(p.lastSeat).isZero();
+        assertThat(p.view(1).lastCards()).containsExactly(1, 1, 1, 1);
+        assertThat(p.view(0).choices()).extracting(PaohuziRound.Choice::action).containsOnly("出牌");
+    }
+
+    @Test
     void paohuziRestoresCombinedOfferAndReservedEat() throws Exception {
         var game = restoreRound();
         room.gameType = "paohuzi";
@@ -315,7 +352,7 @@ class RoomActorTest {
                 actor.handleSurrender(g.dealerSeat + 1, -1);
             } else {
                 for (int step = 0; g.phase != GamePhase.FINISHED && step < 300; step++) {
-                    if (g.paohuzi.awaitingDraw()) tasks.getLast().run();
+                    if (g.paohuzi.awaitingAuto()) tasks.getLast().run();
                     else actor.handlePaohuzi(g.turnSeat + 1, g.gameId, g.paohuzi.step, g.paohuzi.autoChoice(g), -1);
                 }
             }

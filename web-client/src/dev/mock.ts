@@ -103,17 +103,36 @@ export function applyMock(scene: string) {
   g.deadline = Date.now() + 14000
   g.trustee = [0, 0, 0, 0]
 
-  if (scene === 'paohuzi' || scene === 'paohuzi-mid') {
+  if (scene === 'paohuzi' || scene === 'paohuzi-mid' || scene === 'paohuzi-alert') {
     room.gameType = 'paohuzi'
     g.phase = 'PLAYING'
     g.gameId = 'phz-preview'
     g.dealerSeat = g.turnSeat = 0
+    if (scene === 'paohuzi-alert') {
+      g.hand = [0, 3, 4, 4, 4, 6, 9, 10, 11, 12, 13]
+      g.handCounts = [11, 8, 8, 8]
+      g.turnSeat = 1
+      g.paohuzi = {
+        step: 26, remaining: 16, points: 4, face: -1, source: 1, drawn: false, autoDraw: false, autoAction: false,
+        lastSeat: 1, lastAction: '碰', lastCards: [16, 16, 16],
+        melds: [
+          [{ kind: 'PENG', cards: [19, 19, 19] }, { kind: 'PENG', cards: [1, 1, 1] }],
+          [{ kind: 'PENG', cards: [16, 16, 16] }],
+          [{ kind: 'CHI', cards: [11, 12, 13] }, { kind: 'PENG', cards: [4, 4, 4] }],
+          [{ kind: 'CHI', cards: [8, 8, 18] }]
+        ],
+        discards: [[4, 18], [13], [8, 12, 1], [19, 14, 0]],
+        choices: [],
+        winner: -1, winning: [], score: null
+      }
+      return
+    }
     if (scene === 'paohuzi-mid') {
       g.hand = [1, 4, 4, 4, 6, 9, 10, 11, 12, 13, 19]
       g.handCounts = [11, 8, 8, 8]
       g.paohuzi = {
-        step: 12, remaining: 18, points: 9, face: 4, source: 3, drawn: true, autoDraw: false,
-        lastSeat: 3, lastAction: '摸牌',
+        step: 12, remaining: 18, points: 9, face: 4, source: 3, drawn: true, autoDraw: false, autoAction: false,
+        lastSeat: 3, lastAction: '摸牌', lastCards: [],
         melds: [
           [{ kind: 'CHI', cards: [1, 6, 9] }, { kind: 'PENG', cards: [15, 15, 15] }],
           [{ kind: 'CHI', cards: [10, 11, 12] }],
@@ -133,8 +152,8 @@ export function applyMock(scene: string) {
     g.hand = [1, 4, 4, 4, 5, 5, 6, 7, 9, 10, 11, 12, 13, 17, 19]
     g.handCounts = [15, 14, 14, 14]
     g.paohuzi = {
-      step: 0, remaining: 23, points: 0, face: -1, source: 0, drawn: false, autoDraw: false,
-      lastSeat: -1, lastAction: '', melds: [[], [], [], []], discards: [[], [], [], []],
+      step: 0, remaining: 23, points: 0, face: -1, source: 0, drawn: false, autoDraw: false, autoAction: false,
+      lastSeat: -1, lastAction: '', lastCards: [], melds: [[], [], [], []], discards: [[], [], [], []],
       choices: [...new Set(g.hand)].filter(f => f !== 4).map(f => ({ action: '出牌', cards: [f] })),
       winner: -1, winning: [], score: null
     }

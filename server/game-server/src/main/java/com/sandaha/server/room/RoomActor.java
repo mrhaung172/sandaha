@@ -727,8 +727,8 @@ public class RoomActor {
                 sendError(userId, reqSeq, 20005, "当前不是这局跑胡子");
                 return;
             }
-            if (game.paohuzi.awaitingDraw()) {
-                sendError(userId, reqSeq, 30009, "正在自动摸牌");
+            if (game.paohuzi.awaitingAuto()) {
+                sendError(userId, reqSeq, 30009, "正在自动处理");
                 return;
             }
             try {
@@ -1211,10 +1211,11 @@ public class RoomActor {
         if (actor < 0 || actor >= 4) return;
         Seat s = seats.get(actor);
         if (s == null) return;
-        // 摸牌是桌面自动动作，留出看牌和落牌的时间。其余操作保留原有计时。
+        // 摸牌及偎/臭偎/提/起提/跑都是规则必定动作，由服务端自动执行并留出看牌时间。
         boolean draw = game.paohuzi != null && game.paohuzi.awaitingDraw();
-        if (draw || s.robot || game.trustee[actor] == 1) {
-            long delay = draw ? 1200 : s.robot ? 900 : 400;
+        boolean autoStep = game.paohuzi != null && game.paohuzi.awaitingAuto();
+        if (autoStep || s.robot || game.trustee[actor] == 1) {
+            long delay = draw ? 1200 : autoStep ? 750 : s.robot ? 900 : 400;
             autoFuture = scheduler.schedule(() -> submit(() -> safeAuto(actor, token)),
                     Instant.now().plusMillis(delay));
         } else if (!s.online) {

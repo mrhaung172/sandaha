@@ -11,8 +11,10 @@ export interface PaohuziView {
   source: number
   drawn: boolean
   autoDraw: boolean
+  autoAction?: boolean
   lastSeat: number
   lastAction: string
+  lastCards?: number[]
   melds: Meld[][]
   discards: number[][]
   choices: Array<{ action: string, cards: number[] }>
