@@ -1,4 +1,4 @@
-import { ref, watch } from 'vue'
+import { autorun, observable } from 'mobx'
 import { sfx } from './audio'
 import {
   applyThemeAttributes,
@@ -36,24 +36,13 @@ function load(): Settings {
 }
 
 /** 玩家偏好（本地持久化）：音效、桌面风格、扑克与字牌样式 */
-export const settings = ref<Settings>(load())
-sfx.muted = !settings.value.sound
-applyThemeAttributes(settings.value)
-
-watch(
-  settings,
-  (v) => {
-    sfx.muted = !v.sound
-    applyThemeAttributes(v)
-    try {
-      if (typeof localStorage !== 'undefined') localStorage.setItem(KEY, JSON.stringify(v))
-    } catch { /* ignore */ }
-  },
-  { deep: true }
-)
-
-/** 全局共享时钟：所有倒计时共用一个 interval */
-export const now = ref(Date.now())
-setInterval(() => {
-  now.value = Date.now()
-}, 200)
+export const settings = observable(load())
+autorun(() => {
+  sfx.muted = !settings.sound
+  applyThemeAttributes(settings)
+  try {
+    localStorage.setItem(KEY, JSON.stringify(settings))
+  } catch {
+    /* 浏览器禁用存储时，本次会话仍可修改外观。 */
+  }
+})

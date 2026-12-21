@@ -1,6 +1,5 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import 'vue'
 
 globalThis.document = { documentElement: { dataset: {} } }
 const { normalizeSettings, applyThemeAttributes, TABLE_THEMES, POKER_THEMES, PAOHUZI_THEMES } =

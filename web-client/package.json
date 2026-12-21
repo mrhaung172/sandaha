@@ -7,17 +7,23 @@
     "dev": "vite",
     "build": "vite build",
     "preview": "vite preview",
-    "test": "node --experimental-strip-types --test tests/sandaha.test.mjs tests/paohuzi-hand.test.mjs tests/table-orientation.test.mjs tests/theme-settings.test.mjs",
-    "typecheck": "vue-tsc --noEmit"
+    "test": "node --experimental-strip-types --test tests/*.test.mjs",
+    "test:browser": "node scripts/check-browser.mjs",
+    "typecheck": "tsc --noEmit"
   },
   "dependencies": {
-    "pinia": "^2.2.6",
-    "vue": "^3.5.13"
+    "mobx": "^6.13.7",
+    "mobx-react-lite": "^4.1.0",
+    "pixi.js": "^8.24.0",
+    "react": "^19.2.0",
+    "react-dom": "^19.2.0"
   },
   "devDependencies": {
-    "@vitejs/plugin-vue": "^5.2.1",
-    "typescript": "~5.6.3",
-    "vite": "^6.0.5",
-    "vue-tsc": "^2.1.10"
+    "@types/react": "^19.2.0",
+    "@types/react-dom": "^19.2.0",
+    "@vitejs/plugin-react": "^4.7.0",
+    "playwright-core": "^1.66.1",
+    "typescript": "~5.9.3",
+    "vite": "^6.0.5"
   }
 }

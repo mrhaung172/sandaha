@@ -1,0 +1,112 @@
+import assert from 'node:assert/strict'
+import { chromium } from 'playwright-core'
+import { createServer } from 'vite'
+
+// 使用本机 Chrome；只访问本机预览数据，不登录或写入正式牌局。
+const server = await createServer({ server: { host: '127.0.0.1', port: 0, open: false }, logLevel: 'error' })
+let browser
+const errors = []
+try {
+  await server.listen()
+  const url = server.resolvedUrls.local[0]
+  browser = await chromium.launch({
+    ...(process.env.CHROME_PATH ? { executablePath: process.env.CHROME_PATH } : { channel: 'chrome' }),
+    args: process.env.NO_WEBGL ? ['--disable-webgl'] : ['--enable-unsafe-swiftshader']
+  })
+  for (const [width, height] of [
+    [1280, 800],
+    [568, 320],
+    [390, 844]
+  ]) {
+    const mobile = width < 1000
+    const p = await browser.newPage({ viewport: { width, height }, isMobile: mobile, hasTouch: mobile })
+    p.setDefaultTimeout(10000)
+    p.on('pageerror', (e) => errors.push(e.message))
+    p.on('console', (e) => {
+      if (e.type() === 'error') errors.push(e.text())
+    })
+    const cards = p.locator('.hand-keys button')
+    async function load(scene) {
+      await p.goto(url + '?mock=' + scene)
+      await p.waitForSelector('canvas[data-renderer]')
+      assert.equal(await p.locator('canvas').count(), 1)
+      await p.evaluate(async () => {
+        const { ws } = await import('/src/api/ws.ts')
+        window.sent = []
+        ws.send = (cmd, data) => sent.push({ cmd, data })
+      })
+    }
+    async function point(i, poker = false) {
+      const b = await cards.nth(i).boundingBox()
+      const x = b.x + b.width * (poker && width > height ? 0.2 : 0.5)
+      const y = b.y + b.height * (poker && height > width ? 0.2 : 0.5)
+      assert.ok(await p.evaluate(([x, y]) => document.elementFromPoint(x, y)?.matches('canvas'), [x, y]))
+      return { x, y }
+    }
+    async function drag(points) {
+      if (mobile) {
+        const client = await p.context().newCDPSession(p)
+        for (const [i, pt] of points.entries())
+          await client.send('Input.dispatchTouchEvent', {
+            type: i ? 'touchMove' : 'touchStart',
+            touchPoints: [pt]
+          })
+        await client.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] })
+        await client.detach()
+      } else {
+        await p.mouse.move(points[0].x, points[0].y)
+        await p.mouse.down()
+        for (const pt of points.slice(1)) await p.mouse.move(pt.x, pt.y)
+        await p.mouse.up()
+      }
+    }
+    await p.goto(url + '?mock=lobby')
+    await p.locator('.lobby-start').waitFor()
+    assert.equal(await p.locator('canvas').count(), 0)
+    await p.locator('.game-tab').nth(1).click()
+    assert.ok(await p.getByLabel('带红黑').isChecked())
+    await load('bury')
+    assert.equal(await cards.count(), 29)
+    await drag(await Promise.all([0, 1, 2, 3, 4].map((i) => point(i, true))))
+    await p.getByText('扣底 8/8').waitFor()
+    await p.keyboard.press('Enter')
+    assert.equal(await p.evaluate(() => sent.at(-1).cmd), 1103)
+
+    await load('follow')
+    const allowed = await cards.evaluateAll((list) => list.findIndex((c) => !c.disabled))
+    const pt = await point(allowed, true)
+    if (mobile) await p.touchscreen.tap(pt.x, pt.y)
+    else await p.mouse.click(pt.x, pt.y)
+    await p.keyboard.press('Space')
+    await p.waitForSelector('button.play-btn:enabled')
+    await p.keyboard.press('Enter')
+    await p.keyboard.press('Enter')
+    assert.equal(await p.evaluate(() => sent.filter((c) => c.cmd === 1104).length), 1)
+
+    await load('paohuzi')
+    const before = await p.evaluate(() => sessionStorage.sd_phz_hand)
+    await drag([await point(0), await point(6)])
+    await p.waitForFunction((old) => sessionStorage.sd_phz_hand !== old, before)
+    const layout = await p.evaluate(() => sessionStorage.sd_phz_hand)
+    await load('paohuzi')
+    assert.equal(await p.evaluate(() => sessionStorage.sd_phz_hand), layout)
+    await p.locator('.tb-menu-btn').click()
+    await p.getByText('外观风格').click()
+    await p.getByText('墨玉暗金').click()
+    await p.locator('.modal-head button').click()
+    await p.locator('.tb-menu-btn').click()
+    await p.getByText('暂离').click()
+    await p.locator('.lobby-start').waitFor()
+    assert.equal(await p.locator('canvas').count(), 0)
+    await load('paohuzi-mid')
+    assert.equal(await p.evaluate(() => document.documentElement.dataset.paohuzi), 'ebony')
+    await p.getByText('吃', { exact: true }).click()
+    assert.equal(await p.evaluate(() => sent.at(-1).data.choice), 0)
+    console.log(width, height, await p.locator('canvas').getAttribute('data-renderer'), 'OK')
+    await p.close()
+  }
+  assert.deepEqual(errors, [])
+} finally {
+  await browser?.close()
+  await server.close()
+}

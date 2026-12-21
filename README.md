@@ -1,6 +1,6 @@
 # 湖湘牌局 · 三打哈与跑胡子
 
-支持四人三打哈和四人跑胡子，共用大厅、房间、托管、断线恢复和本房积分。后端使用 Java 21、Spring Boot 3 和 PostgreSQL，前端使用 Vite、Vue 3 和 DOM/CSS。三打哈的开发方案见 [技术方案](./三打哈棋牌游戏技术方案.md)。
+支持四人三打哈和四人跑胡子，共用大厅、房间、托管、断线恢复和本房积分。后端使用 Java 21、Spring Boot 3 和 PostgreSQL，前端使用 React、PixiJS 8、TypeScript 和 Vite。三打哈的开发方案见 [技术方案](./三打哈棋牌游戏技术方案.md)。
 
 ## 四人跑胡子
 
@@ -50,28 +50,44 @@ sandaha/
 │  └─ game-server/                # Spring Boot + WebSocket：房间 Actor、L1 AI、异步落库、恢复、协议
 │     ├─ src/main/resources/application.yml   # 端口 8090、PostgreSQL、持久化与恢复配置
 │     └─ src/main/resources/schema.sql        # PostgreSQL 建表和索引
-└─ web-client/                    # Vite + Vue 3 + TS + Pinia（纯 2D DOM/CSS 牌桌，无 Three.js 依赖）
+└─ web-client/                    # React 19 + PixiJS 8 + TypeScript
    ├─ src/
-   │  ├─ games/registry.ts           # 玩法注册表（三打哈 / 跑胡子 / 斗地主 / 麻将：名称、人数、上线状态）
-   │  ├─ games/sandaha/              # 三打哈牌桌模块：HUD、出牌区、叫分/定主/扣底/出牌操作、记牌器、结算详情
-   │  ├─ games/paohuzi/             # 四人跑胡子字牌、吃比选项、牌河及结算
-   │  ├─ components/table/           # 所有玩法共用的牌桌外壳：TableShell（顶栏/排座/菜单/积分榜/断线）、
-   │  │                              #   SeatBadge、ActionBar（统一操作条+倒计时）、PokerHand（滑动多选手牌）、ResultModal
-   │  ├─ components/PlayingCard.vue  # 2D 平面纸牌（中央大号点数 + 花色 / 皇冠王 / 牌背）
-   │  ├─ views/LoginView.vue         # 玩家登录（输入用户名即可，Cookie 保持 1 年）
-   │  ├─ views/LobbyView.vue         # 大厅（玩法切换、快速开始/创建/人机/房间号加入、公开房间、战绩）
-   │  ├─ views/RoomView.vue          # 多人房间等待页（按玩法人数排座、准备、踢人、解散、开局）
-   │  ├─ views/TableView.vue         # 按 room.gameType 分发到对应玩法的牌桌模块
+   │  ├─ main.tsx / App.tsx          # H5 入口、微信引导、访问验证与页面切换
+   │  ├─ views/                      # React 登录、大厅、战绩、房间
+   │  ├─ components/Controls.tsx      # 通用对话框、外观、全屏及静态牌面预览
+   │  ├─ table/Table.tsx             # 牌桌入口，管理生命周期与菜单
+   │  ├─ table/Board.tsx             # PixiJS 画布、指针事件及键盘访问
+   │  ├─ table/scene.ts / art.ts     # 场景、精灵与纹理缓存
+   │  ├─ table/Session.ts / layout.ts # 选牌、拖放、视口布局和命中检测
+   │  ├─ table/Actions.tsx / Result.tsx / Tracker.tsx  # 操作、结算、记牌器
+   │  ├─ games/registry.ts           # 玩法注册表
+   │  ├─ games/sandaha/              # 三打哈场景与跟牌规则
+   │  ├─ games/paohuzi/              # 四人字牌场景及理牌算法
    │  ├─ styles/                     # tokens（设计令牌）/ base / cards / pages / table（外壳）
    │  ├─ dev/mock.ts                 # 开发期 UI 预览：`npm run dev` 后访问 /?mock=playing 等（仅 DEV 生效）
-   │  ├─ game/settings.ts            # 玩家偏好（音效开关，本地持久化）+ 全局共享倒计时时钟
+   │  ├─ game/settings.ts            # 玩家偏好（音效、外观、本地持久化）
    │  ├─ game/audio.ts               # WebAudio 拟人出牌/牌桌音效 + 人声播报播放
    │  ├─ game/voice.ts               # 报牌/叫分语音 key 映射（牌面/对子/牌型/分数）
-   │  ├─ stores/game.ts              # Pinia：登录、房间、对局状态、WS 消息归约
+   │  ├─ stores/game.ts              # MobX 共享登录、房间、对局状态和 WS 消息处理
    │  └─ data/cards.ts               # 92 张牌元数据与客户端理牌
    ├─ public/audio/voice/            # 人声报牌/叫分语音资源（由 scripts/gen-voice.py 生成）
    └─ scripts/gen-voice.py           # 语音资源批量生成脚本（edge-tts + ffmpeg）
 ```
+
+## H5 客户端
+
+```mermaid
+flowchart TD
+  H[H5 游戏客户端] --> R[React 大厅与房间]
+  H --> T[PixiJS 游戏桌面]
+  R <--> S[MobX 会话与牌局状态]
+  T <--> S
+  S <--> A[HTTP 与 WebSocket]
+```
+
+大厅和牌桌使用同一条 WebSocket 连接。进桌时创建 Pixi 应用，离桌时释放纹理、画布、计时器和订阅。切换横竖屏只更新尺寸，不重建牌局。新增玩法需要在 `games/registry.ts` 注册，在 `games/<id>/` 实现规则和场景，接入 `table/scene.ts`、`Session.ts`、`Actions.tsx` 及结算展示。
+
+本地启动后可访问 `/?mock=lobby`、`/?mock=room`、`/?mock=bury`、`/?mock=follow`、`/?mock=paohuzi-mid`、`/?mock=paohuzi-alert`、`/?mock=result` 查看各个界面。生产构建关闭预览入口。
 
 ## 环境要求
 
@@ -124,6 +140,17 @@ npm run dev
 
 ## 测试
 
+在 `web-client` 目录运行以下前端检查。浏览器测试默认使用本机 Chrome，也可通过 `CHROME_PATH` 指定可执行文件。设置 `NO_WEBGL=1` 可检查 Canvas 回退渲染。
+
+```bash
+npm run typecheck
+npm test
+npm run test:browser
+npm run build
+```
+
+在仓库根目录启动后端规则测试。
+
 ```bash
 cd server
 mvn -pl game-common -am test
@@ -151,7 +178,7 @@ Remove-Item Env:SANDAHA_TEST_DB_URL
 - **异步落 PostgreSQL**：有界 `PersistQueue` + 单写线程按 50ms / 100 条批量写 `t_game_event` 与 `t_room_state`（gzip 快照），关键节点等待刷盘；结算幂等写 `t_game_record`（房间积分保存在快照座位中）。
 - **重启恢复**：启动时从 `t_room_state` 恢复 PLAYING/FINISHED 房间并继续倒计时；恢复完成前拒绝登录；客户端重连自动携带 `resumeRoomId` 并拉取快照。
 - **手机牌桌横屏**。登录、大厅和等待房间跟随设备方向。手机进入三打哈或跑胡子牌桌后尝试锁定横屏，浏览器不支持或拒绝锁定时，页面自行旋转牌桌和结算弹窗。退出或暂离牌桌后解除方向锁定。桌面窗口仍按原来的宽高布局。
-- **2D 精美前端**：纯 DOM/CSS 平面牌桌（丝绒桌面 + 木框金边 + 中心徽记水印）；自己手牌一字直线、20% 重叠紧凑排列（牌面随窗口尺寸缩放）、每张牌只显示中央大号点数+花色（等高大数字字体，A/K/Q/J/10 等全部等高统一）、大小王用皇冠图案（大王红/小王黑）；牌局比分在**顶部栏**（庄分 / 闲家得分 / 庄家）；出牌操作条位于手牌上方（叫分/定主面板同位置并显示剩余秒数），出牌区大牌面平铺且带赢家金框，**仅闲家赢得本轮且得分 > 0 时显示“赢 +N 分”/中心提示**；**白金岛风格记牌器**（四门 A K Q J 10 9 8 6 5 剩余张数网格 + 常主王/7/2 剩余数，0 张置灰，右侧历史出牌记录）；跟牌时不可出的牌自动置灰（深灰斜纹）不可选（服务端私有下发 `LEGAL_HINT` 可选牌提示）、出牌操作条为“清空 / 出牌 / 提示”三个按钮（点击“提示”按规则自动选中可出的牌）；抠底平面翻开、结算弹窗（含“提前结束”标识与本房积分）；顶部栏/座位/房间页均显示本房积分；托管、WebAudio 拟人出牌音效（单张/对子/拖拉机/甩牌/毙/垫牌分层合成，分牌清脆提示与王/常主厚重落牌，四家座位不同手劲音色与左右方位混响，毙/甩/王带呼喝声）、人声报牌与叫分播报（单张念“黑桃A/红桃2/大王”，J 读作“钩”、Q 读作“圈”、A 读作“尖”、2 直接读“二”；对子念“一对7”，多张念“拖拉机/甩牌/毙了/垫牌/组合牌”，叫分念“80分…5分”或“不叫”；首出（首家）打主牌时在牌面/牌型后停顿一下再喊“吊主”，如“红桃二…吊主”“一对二…吊主”“拖拉机…吊主”；播报按队列顺序进行、不打断当前句子，待播只留最新一条避免滞后）、刷新重连恢复。
+- **牌桌**由 PixiJS 绘制桌面、头像、牌墩、手牌、出牌、弃牌和动作动画，优先使用 WebGL，也可使用 Canvas 渲染。React 管理操作条、倒计时、房间菜单、记牌器和结算弹窗。
 
 ## 后续可迭代
 

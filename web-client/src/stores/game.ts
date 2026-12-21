@@ -1,5 +1,4 @@
-import { defineStore, acceptHMRUpdate } from 'pinia'
-import { computed, reactive, ref } from 'vue'
+import { action, observable } from 'mobx'
 import { ws } from '../api/ws'
 import { sortHand, cardGroup } from '../data/cards'
 import { playOptions } from '../games/sandaha/play'
@@ -83,24 +82,8 @@ function loadPausedRoom(): PausedRoomInfo | null {
   return null
 }
 
-export const useGameStore = defineStore('game', () => {
-  // ---------- 登录/连接 ----------
-  const token = ref('')
-  const nickname = ref(localStorage.getItem(LS.nick) || '')
-  const userId = ref(0)
-  const coin = ref(0)
-  const view = ref<ViewName>('lobby')
-  const wsStatus = ref<'disconnected' | 'connecting' | 'open'>('disconnected')
-  const loggedIn = ref(false)
-  const authChecked = ref(false)
-  const authBusy = ref(false)
-  const authError = ref('')
-  const gateChecked = ref(false)
-  const gatePassed = ref(false)
-  const gateBusy = ref(false)
-  const gateError = ref('')
-  const gateChallenge = ref<{ id: string; issuedAt: number } | null>(null)
-  const pausedRoom = ref<PausedRoomInfo | null>(loadPausedRoom())
+function createGameStore() {
+  let token = ''
   let wired = false
   let wantCreate: { baseStake: number; totalRounds: number; solo: boolean; gameType: GameId; redBlack: boolean } | null = null
   let pendingJoin: string | null = null
@@ -111,7 +94,7 @@ export const useGameStore = defineStore('game', () => {
   let trickToken = 0
 
   // ---------- 房间 ----------
-  const room = reactive({
+  const room = observable({
     roomId: '',
     roomCode: '',
     baseStake: 10,
@@ -129,7 +112,7 @@ export const useGameStore = defineStore('game', () => {
   })
 
   // ---------- 对局 ----------
-  const game = reactive({
+  const game = observable({
     paohuzi: null as PaohuziView | null,
     phase: '',
     gameId: '',
@@ -177,7 +160,7 @@ export const useGameStore = defineStore('game', () => {
     surrender: false
   })
 
-  const ui = reactive<UiState>({
+  const ui = observable<UiState>({
     selected: [],
     burySelected: [],
     toast: '',
@@ -195,49 +178,67 @@ export const useGameStore = defineStore('game', () => {
     logs: []
   })
 
-  // ---------- computed ----------
-  const sortedHand = computed(() => sortHand(game.hand, game.trump))
-  const isDealer = computed(() => game.dealerSeat === room.yourSeat)
-  const myTurn = computed(() => game.phase === 'PLAYING' && game.turnSeat === room.yourSeat)
-  const canPlay = computed(() => myTurn.value && !game.paohuzi?.autoDraw && !game.paohuzi?.autoAction && game.trustee[room.yourSeat] !== 1)
-  const playPending = ref(false)
-  const play = computed(() => playOptions(
-    game.hand, ui.selected, game.trump, game.leadGroup, game.mustPlayCount,
-    game.currentTrick[0]?.pattern?.tractorLengths ?? [], game.selectable
-  ))
-  const canSubmit = computed(() => canPlay.value && wsStatus.value === 'open' && !playPending.value && play.value.canSubmit)
-  const canBury = computed(() => game.phase === 'BURY_BOTTOM' && isDealer.value && game.trustee[room.yourSeat] !== 1)
-  const isMyBidTurn = computed(() => game.phase === 'BIDDING' && game.currentBidder === room.yourSeat)
-  const isMyDeclareTurn = computed(() => game.phase === 'DECLARE_TRUMP' && isDealer.value)
-  const canSurrender = computed(() => {
-    if (!isDealer.value || game.trustee[room.yourSeat] === 1) return false
-    if (game.surrender) return false
-    if (game.phase === 'DECLARE_TRUMP' || game.phase === 'BURY_BOTTOM') return true
-    return game.phase === 'PLAYING' && !game.firstPlayDone && game.currentTrick.length === 0
+  const state = observable({
+    nickname: localStorage.getItem(LS.nick) || '',
+    userId: 0,
+    coin: 0,
+    view: 'lobby' as ViewName,
+    wsStatus: 'disconnected' as 'disconnected' | 'connecting' | 'open',
+    loggedIn: false,
+    authChecked: false,
+    authBusy: false,
+    authError: '',
+    gateChecked: false,
+    gatePassed: false,
+    gateBusy: false,
+    gateError: '',
+    gateChallenge: null as { id: string; issuedAt: number } | null,
+    pausedRoom: loadPausedRoom(),
+    playPending: false,
+    room, game, ui,
+    get sortedHand() { return sortHand(game.hand, game.trump) },
+    get isDealer() { return game.dealerSeat === room.yourSeat },
+    get myTurn() { return game.phase === 'PLAYING' && game.turnSeat === room.yourSeat },
+    get canPlay() { return this.myTurn && !game.paohuzi?.autoDraw && !game.paohuzi?.autoAction && game.trustee[room.yourSeat] !== 1 },
+    get play() { return playOptions(
+      game.hand, ui.selected, game.trump, game.leadGroup, game.mustPlayCount,
+      game.currentTrick[0]?.pattern?.tractorLengths ?? [], game.selectable
+    ) },
+    get canSubmit() { return this.canPlay && this.wsStatus === 'open' && !this.playPending && this.play.canSubmit },
+    get canBury() { return game.phase === 'BURY_BOTTOM' && this.isDealer && game.trustee[room.yourSeat] !== 1 },
+    get isMyBidTurn() { return game.phase === 'BIDDING' && game.currentBidder === room.yourSeat },
+    get isMyDeclareTurn() { return game.phase === 'DECLARE_TRUMP' && this.isDealer },
+    get canSurrender() {
+      if (!this.isDealer || game.trustee[room.yourSeat] === 1) return false
+      if (game.surrender) return false
+      if (game.phase === 'DECLARE_TRUMP' || game.phase === 'BURY_BOTTOM') return true
+      return game.phase === 'PLAYING' && !game.firstPlayDone && game.currentTrick.length === 0
+    },
+    get mySeatInfo() { return room.seats.find((s) => s.seat === room.yourSeat) || null },
+    get myRoomScore() { return this.mySeatInfo?.score ?? 0 },
+    get isRoomOwner() { return room.ownerSeat === room.yourSeat },
+    get phaseLabel() {
+      switch (game.phase) {
+        case 'BIDDING': return '叫分'
+        case 'DECLARE_TRUMP': return '定主'
+        case 'BURY_BOTTOM': return '扣底'
+        case 'PLAYING': return `第${game.trickNo}轮`
+        case 'FINISHED': return '已结束'
+        default: return ''
+      }
+    },
+    get trumpLabel() {
+      if (!game.trump) return ''
+      if (game.trump === 'NONE') return '无主'
+      const map: Record<string, string> = { SPADE: '黑桃 ♠', HEART: '红桃 ♥', CLUB: '梅花 ♣', DIAMOND: '方片 ♦' }
+      return map[game.trump] || game.trump
+    },
   })
-  const mySeatInfo = computed(() => room.seats.find((s) => s.seat === room.yourSeat) || null)
-  const myRoomScore = computed(() => mySeatInfo.value?.score ?? 0)
-  const isRoomOwner = computed(() => room.ownerSeat === room.yourSeat)
+
   function seatScore(seat: number): number {
     const s = room.seats.find((x) => x.seat === seat)
     return s?.score ?? 0
   }
-  const phaseLabel = computed(() => {
-    switch (game.phase) {
-      case 'BIDDING': return '叫分'
-      case 'DECLARE_TRUMP': return '定主'
-      case 'BURY_BOTTOM': return '扣底'
-      case 'PLAYING': return `第${game.trickNo}轮`
-      case 'FINISHED': return '已结束'
-      default: return ''
-    }
-  })
-  const trumpLabel = computed(() => {
-    if (!game.trump) return ''
-    if (game.trump === 'NONE') return '无主'
-    const map: Record<string, string> = { SPADE: '黑桃 ♠', HEART: '红桃 ♥', CLUB: '梅花 ♣', DIAMOND: '方片 ♦' }
-    return map[game.trump] || game.trump
-  })
 
   // ---------- toast ----------
   function toast(text: string, kind: UiState['toastKind'] = 'info', dur = 2600) {
@@ -263,9 +264,9 @@ export const useGameStore = defineStore('game', () => {
   function init() {
     if (wired) return
     wired = true
-    ws.onStatus((s) => { wsStatus.value = s })
-    ws.onOpen(() => { wsStatus.value = 'open'; doLogin() })
-    ws.onMessage(handleMessage)
+    ws.onStatus((s) => { state.wsStatus = s })
+    ws.onOpen(() => { state.wsStatus = 'open'; doLogin() })
+    ws.onMessage(action('receive', handleMessage))
     checkGate()
   }
 
@@ -274,50 +275,50 @@ export const useGameStore = defineStore('game', () => {
       const res = await fetch('/api/v1/gate/status', { credentials: 'same-origin' })
       const data = await res.json().catch(() => ({}))
       if (data?.passed) {
-        gatePassed.value = true
-        gateChallenge.value = null
+        state.gatePassed = true
+        state.gateChallenge = null
         return
       }
-      gatePassed.value = false
-      gateChallenge.value = data?.challenge
+      state.gatePassed = false
+      state.gateChallenge = data?.challenge
         ? { id: data.challenge.id, issuedAt: data.challenge.issuedAt }
         : null
     } catch { /* ignore */ }
   }
 
   async function checkGate() {
-    gateError.value = ''
+    state.gateError = ''
     try {
       const res = await fetch('/api/v1/gate/status', { credentials: 'same-origin' })
       const data = await res.json().catch(() => ({}))
-      gatePassed.value = !!data?.passed
-      gateChallenge.value = data?.challenge
+      state.gatePassed = !!data?.passed
+      state.gateChallenge = data?.challenge
         ? { id: data.challenge.id, issuedAt: data.challenge.issuedAt }
         : null
-      if (gatePassed.value) restoreSession()
+      if (state.gatePassed) restoreSession()
     } catch {
-      gatePassed.value = false
-      gateError.value = '网络异常，请稍后重试'
+      state.gatePassed = false
+      state.gateError = '网络异常，请稍后重试'
     } finally {
-      gateChecked.value = true
+      state.gateChecked = true
     }
   }
 
   async function verifyGate(password: string, proof: { clicked: boolean; pressMs: number; elapsedMs: number }) {
-    if (gateBusy.value) return false
+    if (state.gateBusy) return false
     const pwd = password ?? ''
     if (!pwd) {
-      gateError.value = '请输入访问密码'
+      state.gateError = '请输入访问密码'
       return false
     }
-    if (!gateChallenge.value) await refreshGateChallenge()
-    if (gatePassed.value) return true
-    if (!gateChallenge.value) {
-      gateError.value = '验证已过期，请刷新重试'
+    if (!state.gateChallenge) await refreshGateChallenge()
+    if (state.gatePassed) return true
+    if (!state.gateChallenge) {
+      state.gateError = '验证已过期，请刷新重试'
       return false
     }
-    gateBusy.value = true
-    gateError.value = ''
+    state.gateBusy = true
+    state.gateError = ''
     try {
       const res = await fetch('/api/v1/gate/verify', {
         method: 'POST',
@@ -325,7 +326,7 @@ export const useGameStore = defineStore('game', () => {
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
           password: pwd,
-          challengeId: gateChallenge.value.id,
+          challengeId: state.gateChallenge.id,
           clicked: !!proof.clicked,
           pressMs: Math.round(proof.pressMs || 0),
           elapsedMs: Math.round(proof.elapsedMs || 0)
@@ -333,23 +334,23 @@ export const useGameStore = defineStore('game', () => {
       })
       const data = await res.json().catch(() => ({}))
       if (data?.challenge) {
-        gateChallenge.value = { id: data.challenge.id, issuedAt: data.challenge.issuedAt }
+        state.gateChallenge = { id: data.challenge.id, issuedAt: data.challenge.issuedAt }
       }
       if (!res.ok || !data?.ok) {
-        gateError.value = data?.msg || '验证失败，请重试'
+        state.gateError = data?.msg || '验证失败，请重试'
         return false
       }
-      gatePassed.value = true
-      gateError.value = ''
-      gateChallenge.value = null
-      authChecked.value = false
+      state.gatePassed = true
+      state.gateError = ''
+      state.gateChallenge = null
+      state.authChecked = false
       restoreSession()
       return true
     } catch {
-      gateError.value = '网络异常，请稍后重试'
+      state.gateError = '网络异常，请稍后重试'
       return false
     } finally {
-      gateBusy.value = false
+      state.gateBusy = false
     }
   }
 
@@ -357,7 +358,7 @@ export const useGameStore = defineStore('game', () => {
     try {
       const res = await fetch('/api/v1/auth/me', { credentials: 'same-origin' })
       if (res.status === 403) {
-        gatePassed.value = false
+        state.gatePassed = false
         await refreshGateChallenge()
         return
       }
@@ -367,7 +368,7 @@ export const useGameStore = defineStore('game', () => {
         connectAfterAuth()
       }
     } catch { /* 网络异常时停留在登录页 */ } finally {
-      authChecked.value = true
+      state.authChecked = true
     }
   }
 
@@ -379,12 +380,12 @@ export const useGameStore = defineStore('game', () => {
       localStorage.removeItem(LS.room)
     }
     if (uid) localStorage.setItem(LS.uid, String(uid))
-    userId.value = uid
-    nickname.value = user?.nickname || user?.username || ''
-    coin.value = Number(user?.coin ?? 0)
-    if (tkn) token.value = tkn
-    if (nickname.value) localStorage.setItem(LS.nick, nickname.value)
-    loggedIn.value = true
+    state.userId = uid
+    state.nickname = user?.nickname || user?.username || ''
+    state.coin = Number(user?.coin ?? 0)
+    if (tkn) token = tkn
+    if (state.nickname) localStorage.setItem(LS.nick, state.nickname)
+    state.loggedIn = true
   }
 
   function connectAfterAuth() {
@@ -399,11 +400,11 @@ export const useGameStore = defineStore('game', () => {
   async function login(rawUsername: string) {
     const name = rawUsername.trim()
     if (!name) {
-      authError.value = '请输入用户名'
+      state.authError = '请输入用户名'
       return false
     }
-    authBusy.value = true
-    authError.value = ''
+    state.authBusy = true
+    state.authError = ''
     try {
       const res = await fetch('/api/v1/auth/login', {
         method: 'POST',
@@ -412,24 +413,24 @@ export const useGameStore = defineStore('game', () => {
         body: JSON.stringify({ username: name })
       })
       if (res.status === 403) {
-        gatePassed.value = false
-        gateChecked.value = true
+        state.gatePassed = false
+        state.gateChecked = true
         await refreshGateChallenge()
         return false
       }
       const data = await res.json().catch(() => ({}))
       if (!res.ok || !data?.ok) {
-        authError.value = data?.msg || '登录失败，请重试'
+        state.authError = data?.msg || '登录失败，请重试'
         return false
       }
       applyUser(data.user, data.token || '')
       connectAfterAuth()
       return true
     } catch {
-      authError.value = '网络异常，请稍后重试'
+      state.authError = '网络异常，请稍后重试'
       return false
     } finally {
-      authBusy.value = false
+      state.authBusy = false
     }
   }
 
@@ -438,10 +439,10 @@ export const useGameStore = defineStore('game', () => {
       await fetch('/api/v1/auth/logout', { method: 'POST', credentials: 'same-origin' })
     } catch { /* ignore */ }
     ws.close()
-    loggedIn.value = false
-    token.value = ''
-    userId.value = 0
-    coin.value = 0
+    state.loggedIn = false
+    token = ''
+    state.userId = 0
+    state.coin = 0
     goLobbyLocal()
     clearPaused()
     localStorage.removeItem(LS.room)
@@ -450,33 +451,34 @@ export const useGameStore = defineStore('game', () => {
 
   function doLogin() {
     const data: Record<string, any> = {}
-    if (token.value) data.token = token.value
-    const resume = resumeRoomId || ((view.value === 'table' || view.value === 'room') && room.roomId ? room.roomId : '')
+    if (token) data.token = token
+    const resume = resumeRoomId || ((state.view === 'table' || state.view === 'room') && room.roomId ? room.roomId : '')
     if (resume) data.resumeRoomId = resume
     ws.send(1001, data)
   }
 
   function savePaused(info: PausedRoomInfo) {
-    pausedRoom.value = info
+    state.pausedRoom = info
     localStorage.setItem(LS.paused, JSON.stringify(info))
   }
 
   function clearPaused() {
-    pausedRoom.value = null
+    state.pausedRoom = null
     localStorage.removeItem(LS.paused)
   }
 
   function beginEntry(mode: 'solo' | 'room') {
-    if (!loggedIn.value) {
+    if (!state.loggedIn) {
       toast('请先登录', 'error', 1800)
       return
     }
     sfx.unlock()
+    ui.toast = ''
     enteringMode = mode
     expectingRoomEntry = true
     resumeRoomId = ''
     localStorage.removeItem(LS.room)
-    if (wsStatus.value === 'open') doLogin()
+    if (state.wsStatus === 'open') doLogin()
     else ws.connect()
   }
 
@@ -522,7 +524,7 @@ export const useGameStore = defineStore('game', () => {
 
   /** 放弃暂离的旧对局（强制新开/加入新房间时） */
   function abandonPausedRoom() {
-    const old = pausedRoom.value
+    const old = state.pausedRoom
     if (old) {
       try { ws.send(1005, { roomId: old.roomId }) } catch { /* ignore */ }
     }
@@ -530,7 +532,7 @@ export const useGameStore = defineStore('game', () => {
   }
 
   function resetGameState() {
-    playPending.value = false
+    state.playPending = false
     game.paohuzi = null
     trickToken++
     game.tablePlays = []
@@ -579,7 +581,7 @@ export const useGameStore = defineStore('game', () => {
   function goLobbyLocal() {
     expectingRoomEntry = false
     enteringMode = 'auto'
-    view.value = 'lobby'
+    state.view = 'lobby'
     resumeRoomId = ''
     localStorage.removeItem(LS.room)
     resetGameState()
@@ -617,12 +619,13 @@ export const useGameStore = defineStore('game', () => {
 
   /** 从大厅回到暂离的旧对局 */
   function resumePausedGame() {
-    const info = pausedRoom.value
+    const info = state.pausedRoom
     if (!info) return
+    ui.toast = ''
     expectingRoomEntry = true
     enteringMode = 'auto'
     resumeRoomId = info.roomId
-    if (wsStatus.value === 'open') doLogin()
+    if (state.wsStatus === 'open') doLogin()
     else ws.connect()
   }
 
@@ -666,7 +669,7 @@ export const useGameStore = defineStore('game', () => {
   }
 
   function toggleCard(id: number) {
-    if (canBury.value) {
+    if (state.canBury) {
       const idx = ui.burySelected.indexOf(id)
       if (idx >= 0) {
         ui.burySelected.splice(idx, 1)
@@ -679,12 +682,12 @@ export const useGameStore = defineStore('game', () => {
       }
       return
     }
-    if (canPlay.value && !playPending.value) {
+    if (state.canPlay && !state.playPending) {
       if (game.mandatory.includes(id)) {
         toast('该牌为必出牌，不能取消', 'info', 1200)
         return
       }
-      if (!play.value.allowed.includes(id)) return
+      if (!state.play.allowed.includes(id)) return
       const idx = ui.selected.indexOf(id)
       if (idx >= 0) {
         ui.selected.splice(idx, 1)
@@ -708,19 +711,19 @@ export const useGameStore = defineStore('game', () => {
     ui.selected = [...game.mandatory]
   }
   function hintSelect() {
-    if (!canPlay.value || playPending.value || !play.value.suggested.length) return
-    ui.selected = [...play.value.suggested]
+    if (!state.canPlay || state.playPending || !state.play.suggested.length) return
+    ui.selected = [...state.play.suggested]
     sfx.play('click')
   }
   function playSelected() {
-    if (!canSubmit.value) return
-    playPending.value = true
+    if (!state.canSubmit) return
+    state.playPending = true
     ws.send(1104, { cardIds: [...ui.selected] })
   }
 
   function paohuziAction(choice: number) {
-    if (!canPlay.value || !game.paohuzi || playPending.value || wsStatus.value !== 'open') return
-    playPending.value = true
+    if (!state.canPlay || !game.paohuzi || state.playPending || state.wsStatus !== 'open') return
+    state.playPending = true
     ws.send(1110, { gameId: game.gameId, step: game.paohuzi.step, choice })
   }
 
@@ -745,17 +748,17 @@ export const useGameStore = defineStore('game', () => {
     }
     switch (cmd) {
       case 1001: { // LOGIN_OK
-        if (data.token) token.value = data.token
-        userId.value = data.userId
-        coin.value = data.coin
+        if (data.token) token = data.token
+        state.userId = data.userId
+        state.coin = data.coin
         if (data.nickname) {
-          nickname.value = data.nickname
+          state.nickname = data.nickname
           localStorage.setItem(LS.nick, data.nickname)
         }
-        loggedIn.value = true
+        state.loggedIn = true
         // 恢复成功后服务端主动发房间状态和快照，不重复拉取以免清空刚选好的牌。
         if (data.resumed === false) {
-          if (pausedRoom.value?.roomId === resumeRoomId) clearPaused()
+          if (state.pausedRoom?.roomId === resumeRoomId) clearPaused()
           goLobbyLocal()
           toast('无法恢复原房间，请重新加入', 'info')
           break
@@ -773,23 +776,23 @@ export const useGameStore = defineStore('game', () => {
       }
       case 2001: { // ROOM_STATE
         applyRoomState(data)
-        if (data.seats?.some((s: SeatInfo) => s.userId === userId.value && !s.robot)) {
+        if (data.seats?.some((s: SeatInfo) => s.userId === state.userId && !s.robot)) {
           expectingRoomEntry = false
           resumeRoomId = ''
           clearPaused()
           localStorage.setItem(LS.room, room.roomId)
           if (data.status === 'WAITING') {
             // 人机练习首帧不切到房间等待页，等 GAME_START 直接进牌桌
-            if (enteringMode !== 'solo') view.value = 'room'
+            if (enteringMode !== 'solo') state.view = 'room'
           } else {
-            view.value = 'table'
+            state.view = 'table'
             enteringMode = 'auto'
           }
         }
         break
       }
       case 2010: { // GAME_START
-        view.value = 'table'
+        state.view = 'table'
         enteringMode = 'auto'
         if (room.roomId) localStorage.setItem(LS.room, room.roomId)
         clearPaused()
@@ -886,7 +889,7 @@ export const useGameStore = defineStore('game', () => {
         break
       }
       case 2020: { // PLAY_TURN
-        playPending.value = false
+        state.playPending = false
         game.phase = 'PLAYING'
         game.turnSeat = data.seat
         if (data.trickNo) game.trickNo = data.trickNo
@@ -1044,13 +1047,13 @@ export const useGameStore = defineStore('game', () => {
       }
       case 2005: { // ROOM_DISSOLVED
         toast(data.reason || '房间已解散', 'info', 2600)
-        if (pausedRoom.value?.roomId === data.roomId) clearPaused()
+        if (state.pausedRoom?.roomId === data.roomId) clearPaused()
         goLobbyLocal()
         break
       }
       case 2006: { // ROOM_KICKED
         toast(data.reason || '你已被移出房间', 'error', 3000)
-        if (pausedRoom.value?.roomId === data.roomId) clearPaused()
+        if (state.pausedRoom?.roomId === data.roomId) clearPaused()
         goLobbyLocal()
         break
       }
@@ -1059,19 +1062,19 @@ export const useGameStore = defineStore('game', () => {
         break
       }
       case 9001: { // ERROR
-        playPending.value = false
+        state.playPending = false
         const msg = data.msg || '操作失败'
         toast(msg, 'error', 2600)
         sfx.play('error')
         if (data.code === 10001) {
-          loggedIn.value = false
-          token.value = ''
+          state.loggedIn = false
+          token = ''
           ws.close()
           goLobbyLocal()
-          authChecked.value = true
+          state.authChecked = true
           break
         }
-        if ([20001, 20002, 20003, 20004, 20005, 20007, 50000].includes(data.code) && view.value === 'lobby') {
+        if ([20001, 20002, 20003, 20004, 20005, 20007, 50000].includes(data.code) && state.view === 'lobby') {
           expectingRoomEntry = false
           enteringMode = 'auto'
           resumeRoomId = ''
@@ -1111,7 +1114,7 @@ export const useGameStore = defineStore('game', () => {
   }
 
   function applySnapshot(data: any) {
-    playPending.value = false
+    state.playPending = false
     applyRoomState(data)
     if (!data.phase) {
       // 等待中的房间快照（对局尚未开始）：停留在房间等待页
@@ -1119,7 +1122,7 @@ export const useGameStore = defineStore('game', () => {
       resumeRoomId = ''
       clearPaused()
       if (room.roomId) localStorage.setItem(LS.room, room.roomId)
-      if (room.status === 'WAITING' && enteringMode !== 'solo') view.value = 'room'
+      if (room.status === 'WAITING' && enteringMode !== 'solo') state.view = 'room'
       ui.snapshotTick++
       return
     }
@@ -1137,7 +1140,7 @@ export const useGameStore = defineStore('game', () => {
     game.hand = data.hand || []
     game.handCounts = data.handCounts || [0, 0, 0, 0]
     game.bottom = data.bottom || []
-    game.myBuried = isDealer.value && game.phase === 'PLAYING' ? game.bottom : []
+    game.myBuried = state.isDealer && game.phase === 'PLAYING' ? game.bottom : []
     game.currentTrick = data.currentTrick || []
     game.tablePlays = (data.currentTrick || []).map((t: any) => ({
       seat: t.seat, cardIds: t.cardIds || [], kind: t.kind, pattern: t.pattern
@@ -1183,30 +1186,23 @@ export const useGameStore = defineStore('game', () => {
         ui.selected = [...game.mandatory]
       }
     }
-    view.value = 'table'
+    state.view = 'table'
     localStorage.setItem(LS.room, room.roomId)
     resumeRoomId = ''
     clearPaused()
     ui.snapshotTick++
   }
 
-  return {
-    // state
-    nickname, userId, coin, view, wsStatus, loggedIn, authChecked, authBusy, authError,
-    gateChecked, gatePassed, gateBusy, gateError, gateChallenge, pausedRoom,
-    room, game, ui,
-    // computed
-    sortedHand, isDealer, myTurn, canPlay, play, playPending, canSubmit, canBury, isMyBidTurn, isMyDeclareTurn, canSurrender,
-    mySeatInfo, myRoomScore, isRoomOwner, seatScore, phaseLabel, trumpLabel,
+  return Object.assign(state, {
+    seatScore,
     // actions
     init, verifyGate, login, logout, pauseAndExit, resumePausedGame, clearPaused, abandonPausedRoom,
     createRoom, joinRoom, leaveRoom, setReady, kickPlayer, dissolveRoom, startRoomGame, readyNextRound,
     deleteRoom,
     bid, declareTrump, confirmBury, toggleCard, clearSelection, hintSelect, playSelected, paohuziAction,
     surrender, toggleTrustee, backToLobby, toast, seatName
-  }
-})
-
-if (import.meta.hot) {
-  import.meta.hot.accept(acceptHMRUpdate(useGameStore, import.meta.hot))
+  })
 }
+
+// React 视图与 Pixi 场景共用一份会话和同一条 WebSocket 连接。
+export const store = createGameStore()

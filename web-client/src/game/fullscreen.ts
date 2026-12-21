@@ -1,22 +1,31 @@
-import { computed, ref } from 'vue'
+import { observable } from 'mobx'
 
-/** 当前是否处于整页全屏 */
-export const isFullscreen = ref(false)
-const width = ref(0)
-const height = ref(0)
-export const phone = computed(() => Math.min(width.value, height.value) <= 640
-  && window.matchMedia('(pointer: coarse)').matches)
-// 手机竖放时交换牌桌的宽高，切到真横屏后直接使用浏览器坐标。
-export const rotateTable = computed(() => phone.value && height.value > width.value)
-export const tableWidth = computed(() => rotateTable.value ? height.value : width.value)
-export const tableHeight = computed(() => rotateTable.value ? width.value : height.value)
+export const screenState = observable({
+  fullscreen: false,
+  width: 0,
+  height: 0,
+  coarse: false,
+  get phone() {
+    return Math.min(this.width, this.height) <= 640 && this.coarse
+  },
+  get rotated() {
+    return this.phone && this.height > this.width
+  },
+  get tableWidth() {
+    return this.rotated ? this.height : this.width
+  },
+  get tableHeight() {
+    return this.rotated ? this.width : this.height
+  },
+  sync() {
+    this.fullscreen = !!document.fullscreenElement || !!(document as any).webkitFullscreenElement
+    this.width = window.innerWidth
+    this.height = window.innerHeight
+    this.coarse = window.matchMedia('(pointer: coarse)').matches
+  }
+})
 
-function sync() {
-  isFullscreen.value = !!document.fullscreenElement || !!(document as any).webkitFullscreenElement
-  width.value = window.innerWidth
-  height.value = window.innerHeight
-}
-
+const sync = () => screenState.sync()
 if (typeof window !== 'undefined') {
   document.addEventListener('fullscreenchange', sync)
   document.addEventListener('webkitfullscreenchange', sync)
@@ -27,7 +36,9 @@ if (typeof window !== 'undefined') {
 
 export async function lockLandscape() {
   try {
-    const orientation = screen.orientation as ScreenOrientation & { lock?: (mode: 'landscape') => Promise<void> }
+    const orientation = screen.orientation as ScreenOrientation & {
+      lock?: (mode: 'landscape') => Promise<void>
+    }
     await orientation?.lock?.('landscape')
   } catch {
     // 浏览器拒绝锁定或要求全屏时，由页面旋转牌桌。
@@ -48,7 +59,7 @@ export async function enterLandscapeFullscreen(): Promise<boolean> {
   await lockLandscape()
   await new Promise((r) => setTimeout(r, 250))
   sync()
-  return width.value > height.value || !!screen.orientation?.type?.startsWith('landscape')
+  return screenState.width > screenState.height || !!screen.orientation?.type?.startsWith('landscape')
 }
 
 /** 离桌时解除方向锁，保留玩家在进桌前主动开启的全屏。 */

@@ -1,9 +1,9 @@
 /**
  * 玩法注册表：大厅、房间页、牌桌外壳都从这里读取玩法元数据。
- * 新增玩法（跑胡子 / 斗地主 / 麻将）时：
+ * 新增玩法（斗地主 / 麻将）时：
  *   1. 在 GAMES 中把 status 改为 'live'
- *   2. 在 games/<id>/ 下实现牌桌模块（复用 components/table/* 外壳）
- *   3. 在 views/TableView.vue 的 TABLES 中登记组件
+ *   2. 在 games/<id>/ 下实现该玩法的场景与规则
+ *   3. 在 table/scene.ts 分派绘制，并接入 Session 和 Actions
  */
 export type GameId = 'sandaha' | 'paohuzi' | 'doudizhu' | 'mahjong'
 

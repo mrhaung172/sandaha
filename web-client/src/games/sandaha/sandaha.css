@@ -26,51 +26,6 @@
 .sdp-bar i.over { background: linear-gradient(90deg, #5fd69b, #2fa36b); }
 .sd-phase { font-size: var(--fs-sm); color: var(--c-muted); white-space: nowrap; }
 
-/* ---------- 出牌区（按座位方位） ---------- */
-.play-field { position: absolute; inset: 0; z-index: 14; pointer-events: none; }
-.play-slot { position: absolute; display: flex; justify-content: center; }
-.play-slot.slot-top { top: 78px; left: 50%; transform: translateX(-50%); }
-.play-slot.slot-left { left: clamp(150px, 20%, 260px); top: 50%; transform: translateY(-50%); }
-.play-slot.slot-right { right: clamp(150px, 20%, 260px); top: 50%; transform: translateY(-50%); }
-.play-slot.slot-bottom { bottom: 6px; left: 50%; transform: translateX(-50%); }
-.play-cards { position: relative; display: flex; }
-.play-cards .pcard { animation: playIn 0.26s cubic-bezier(0.2, 0.9, 0.3, 1.15) both; box-shadow: 0 6px 16px rgba(0, 0, 0, 0.42); }
-.play-cards .pcard + .pcard { margin-left: calc(var(--cw) * -0.24); }
-.play-cards.winner .pcard { box-shadow: 0 0 0 2.5px #f0cf70, 0 8px 20px rgba(0, 0, 0, 0.45), 0 0 22px rgba(212, 175, 55, 0.5); }
-.win-badge {
-  position: absolute;
-  top: -28px;
-  left: 50%;
-  transform: translateX(-50%);
-  padding: 3px 11px;
-  border-radius: var(--r-pill);
-  font-size: 12.5px;
-  font-weight: 800;
-  white-space: nowrap;
-  color: #062216;
-  background: linear-gradient(135deg, #8ff0c0, #3fbf83);
-  box-shadow: 0 4px 12px rgba(0, 0, 0, 0.35);
-  animation: popIn 0.25s ease;
-}
-
-/* ---------- 抠底展示 ---------- */
-.reveal-panel {
-  position: absolute;
-  left: 50%;
-  top: 46%;
-  transform: translate(-50%, -50%);
-  z-index: 40;
-  padding: 14px 20px;
-  text-align: center;
-  border-color: rgba(212, 175, 55, 0.6);
-  animation: popIn 0.35s cubic-bezier(0.2, 0.9, 0.3, 1.25);
-  pointer-events: none;
-}
-.reveal-title { margin-bottom: 10px; font-size: 15px; font-weight: 700; color: var(--c-gold-soft); letter-spacing: 2px; }
-.reveal-title b { font-size: 22px; }
-.reveal-title span { margin-left: 8px; font-size: 12px; font-weight: 500; color: var(--c-muted); }
-.reveal-cards { display: flex; flex-wrap: wrap; justify-content: center; gap: 5px; }
-
 /* ---------- 叫分步进器 ---------- */
 .stepper {
   display: inline-flex;
@@ -171,9 +126,6 @@
 @container board (max-width: 640px) and (orientation: portrait) {
   .sd-hud { width: 100%; justify-content: space-between; padding: 4px 8px; border-radius: var(--r-md); background: rgba(255, 255, 255, 0.04); }
   .sd-progress { flex: 1; max-width: 180px; }
-  .play-slot.slot-top { top: 62px; }
-  .play-slot.slot-left { left: 8px; top: calc(24% + 56px); transform: none; }
-  .play-slot.slot-right { right: 8px; top: calc(24% + 56px); transform: none; }
   .tracker { flex-direction: column; }
   .tracker-side { width: auto; }
   .tracker-history { max-height: 120px; }
@@ -186,11 +138,6 @@
   .sd-trump b { font-size: 16px; }
   .sd-progress { width: 120px; }
   .sdp-label b { font-size: 15px; }
-  .play-slot.slot-top { top: 46px; }
-  .play-slot.slot-left { left: clamp(130px, 18%, 200px); }
-  .play-slot.slot-right { right: clamp(130px, 18%, 200px); }
-  .play-slot.slot-bottom { bottom: 2px; }
-  .win-badge { top: -22px; font-size: 11px; }
   .stepper button { width: 30px; height: 30px; }
   .trump-btn { flex-direction: row; gap: 4px; padding: 4px 8px; }
   .trump-btn b { font-size: 17px; }
@@ -201,6 +148,4 @@
   .sd-progress { width: 92px; }
   .trump-btn { min-width: 48px; padding-inline: 4px; }
   .action-bar:has(.trump-btn) .ab-text { display: none; }
-  .play-slot.slot-left { left: 22%; }
-  .play-slot.slot-right { right: 22%; }
 }

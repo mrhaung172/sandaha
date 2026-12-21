@@ -7,11 +7,10 @@
  */
 import { ws } from '../api/ws'
 import { sortHand } from '../data/cards'
-import { useGameStore } from '../stores/game'
+import { store } from '../stores/game'
 import { normalizeSettings, settings } from '../game/settings'
 
 export function mockScene(): string {
-  if (!import.meta.env.DEV) return ''
   return new URLSearchParams(location.search).get('mock') || ''
 }
 
@@ -36,9 +35,8 @@ export function applyMock(scene: string) {
   if (q.get('poker')) override.pokerTheme = q.get('poker')!
   if (q.get('paohuzi')) override.paohuziTheme = q.get('paohuzi')!
   if (Object.keys(override).length) {
-    Object.assign(settings.value, normalizeSettings({ ...settings.value, ...override }))
+    Object.assign(settings, normalizeSettings({ ...settings, ...override }))
   }
-  const store = useGameStore()
   // 拦截所有发包，避免触发真实连接与重连
   ws.send = (cmd: number, data: Record<string, any> = {}) => {
     console.info('[mock] send', cmd, data)
