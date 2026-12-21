@@ -8,6 +8,7 @@ public class SettleData {
     public String roomId;
     public String roomCode;
     public int roundNo;
+    public int totalRounds;
     public String ruleProfileId = "hunan_standard";
     public int baseStake;
     public long ownerUserId;

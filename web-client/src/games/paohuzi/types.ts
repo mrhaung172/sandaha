@@ -10,6 +10,7 @@ export interface PaohuziView {
   face: number
   source: number
   drawn: boolean
+  autoDraw: boolean
   lastSeat: number
   lastAction: string
   melds: Meld[][]

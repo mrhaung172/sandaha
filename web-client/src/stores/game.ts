@@ -33,7 +33,7 @@ export interface RoomSummary {
   ownerSeat: number
   ownerUserId?: number
   owner: string
-  fillAi: boolean
+  totalRounds: number
   humans: number
   total: number
   createdAt: number
@@ -70,6 +70,7 @@ export interface PausedRoomInfo {
   roomCode: string
   baseStake: number
   roundNo: number
+  totalRounds: number
 }
 
 function loadPausedRoom(): PausedRoomInfo | null {
@@ -77,7 +78,7 @@ function loadPausedRoom(): PausedRoomInfo | null {
     const raw = localStorage.getItem(LS.paused)
     if (!raw) return null
     const v = JSON.parse(raw)
-    if (v && typeof v.roomId === 'string' && v.roomId) return v
+    if (v && typeof v.roomId === 'string' && v.roomId) return { totalRounds: v.roundNo, ...v }
   } catch { /* ignore */ }
   return null
 }
@@ -101,13 +102,12 @@ export const useGameStore = defineStore('game', () => {
   const gateChallenge = ref<{ id: string; issuedAt: number } | null>(null)
   const pausedRoom = ref<PausedRoomInfo | null>(loadPausedRoom())
   let wired = false
-  let wantCreate: { baseStake: number; aiSeats: number; fillAi: boolean; autoStart: boolean; gameType: GameId; redBlack: boolean } | null = null
+  let wantCreate: { baseStake: number; totalRounds: number; solo: boolean; gameType: GameId; redBlack: boolean } | null = null
   let pendingJoin: string | null = null
   let enteringMode: 'auto' | 'solo' | 'room' = 'auto'
   let expectingRoomEntry = false
   let resumeRoomId = ''
   let toastTimer: any = null
-  let finishSeq = 0
   let trickToken = 0
 
   // ---------- 房间 ----------
@@ -121,7 +121,7 @@ export const useGameStore = defineStore('game', () => {
     yourSeat: 0,
     roundNo: 0,
     status: 'WAITING',
-    fillAi: true,
+    totalRounds: 8,
     /** 玩法标识（服务端未下发时默认三打哈），用于选择牌桌模块 */
     gameType: 'sandaha',
     redBlack: true,
@@ -199,7 +199,7 @@ export const useGameStore = defineStore('game', () => {
   const sortedHand = computed(() => sortHand(game.hand, game.trump))
   const isDealer = computed(() => game.dealerSeat === room.yourSeat)
   const myTurn = computed(() => game.phase === 'PLAYING' && game.turnSeat === room.yourSeat)
-  const canPlay = computed(() => myTurn.value && game.trustee[room.yourSeat] !== 1)
+  const canPlay = computed(() => myTurn.value && !game.paohuzi?.autoDraw && game.trustee[room.yourSeat] !== 1)
   const playPending = ref(false)
   const play = computed(() => playOptions(
     game.hand, ui.selected, game.trump, game.leadGroup, game.mustPlayCount,
@@ -466,12 +466,6 @@ export const useGameStore = defineStore('game', () => {
     localStorage.removeItem(LS.paused)
   }
 
-  function startSolo(baseStake: number, gameType: GameId = 'sandaha', redBlack = true) {
-    wantCreate = { baseStake, aiSeats: 3, fillAi: true, autoStart: true, gameType, redBlack }
-    pendingJoin = null
-    beginEntry('solo')
-  }
-
   function beginEntry(mode: 'solo' | 'room') {
     if (!loggedIn.value) {
       toast('请先登录', 'error', 1800)
@@ -486,11 +480,10 @@ export const useGameStore = defineStore('game', () => {
     else ws.connect()
   }
 
-  /** 创建多人房间（等待其他玩家加入） */
-  function createRoom(baseStake: number, fillAi: boolean, gameType: GameId = 'sandaha', redBlack = true) {
-    wantCreate = { baseStake, aiSeats: 0, fillAi, autoStart: false, gameType, redBlack }
+  function createRoom(baseStake: number, totalRounds: number, gameType: GameId, redBlack: boolean, solo = false) {
+    wantCreate = { baseStake, totalRounds, gameType, redBlack, solo }
     pendingJoin = null
-    beginEntry('room')
+    beginEntry(solo ? 'solo' : 'room')
   }
 
   /** 通过房间号/房间ID加入多人房间 */
@@ -520,11 +513,11 @@ export const useGameStore = defineStore('game', () => {
   function deleteRoom(roomCode: string) {
     ws.send(1013, { roomCode })
   }
-  function resetScores() {
-    ws.send(1014, {})
-  }
   function startRoomGame() {
     ws.send(1008, {})
+  }
+  function readyNextRound() {
+    ws.send(1015, { gameId: game.gameId })
   }
 
   /** 放弃暂离的旧对局（强制新开/加入新房间时） */
@@ -539,7 +532,6 @@ export const useGameStore = defineStore('game', () => {
   function resetGameState() {
     playPending.value = false
     game.paohuzi = null
-    finishSeq++
     trickToken++
     game.tablePlays = []
     game.awaitingNewTrick = false
@@ -596,7 +588,7 @@ export const useGameStore = defineStore('game', () => {
     room.seats = []
     room.status = 'WAITING'
     room.roundNo = 0
-    room.fillAi = true
+    room.totalRounds = 8
   }
 
   function backToLobby() {
@@ -606,7 +598,7 @@ export const useGameStore = defineStore('game', () => {
 
   /** 对局中退出：暂离保留对局，大厅显示“继续对局”按钮 */
   function pauseAndExit() {
-    const active = ['BIDDING', 'DECLARE_TRUMP', 'BURY_BOTTOM', 'PLAYING'].includes(game.phase)
+    const active = room.status === 'PLAYING' || room.status === 'SETTLING'
     if (!room.roomId || !active) {
       backToLobby()
       return
@@ -616,6 +608,7 @@ export const useGameStore = defineStore('game', () => {
       roomId: room.roomId,
       roomCode: room.roomCode,
       baseStake: room.baseStake,
+      totalRounds: room.totalRounds,
       roundNo: room.roundNo || 1
     })
     try { ws.send(1012, {}) } catch { /* ignore */ }
@@ -631,12 +624,6 @@ export const useGameStore = defineStore('game', () => {
     resumeRoomId = info.roomId
     if (wsStatus.value === 'open') doLogin()
     else ws.connect()
-  }
-
-  /** 强制新开：先结束/放弃旧对局，再创建新房间 */
-  function startSoloForce(baseStake: number) {
-    abandonPausedRoom()
-    startSolo(baseStake)
   }
 
   // ---------- 操作 ----------
@@ -744,10 +731,6 @@ export const useGameStore = defineStore('game', () => {
     const cur = game.trustee[room.yourSeat] === 1
     ws.send(1106, { auto: !cur })
   }
-  function startAgain() {
-    ui.resultVisible = false
-    ws.send(1008, {})
-  }
 
   // ---------- 消息处理 ----------
   function handleMessage(cmd: number, data: any, msgRoomId: string) {
@@ -818,6 +801,7 @@ export const useGameStore = defineStore('game', () => {
         if (Array.isArray(data.seats)) room.seats = data.seats
         game.phase = 'BIDDING'
         game.gameId = data.gameId || ''
+        game.trustee = data.trustee
         game.firstBidSeat = data.firstBidSeat
         game.currentLowest = 0
         game.bidActions = [-1, -1, -1, -1]
@@ -1026,40 +1010,35 @@ export const useGameStore = defineStore('game', () => {
         ui.undercutReveal = { ...data, seq: ui.undercutTick + 1 }
         ui.undercutTick++
         sfx.play('undercut')
-        toast(`抠底成功！底牌 ${data.bottomPoints} 分 × ${data.multiplier}`, 'gold', 3000)
         break
       }
       case 2018: { // SURRENDER_ACCEPTED
         game.surrender = true
-        toast('庄家投降', 'info', 2000)
         break
       }
       case 2030: { // GAME_OVER
+        ui.toast = ''
         if (room.gameType === 'paohuzi') {
           const delta = data.settlement.perSeatDelta[room.yourSeat]
           if (delta) sfx.play(delta > 0 ? 'win' : 'lose')
           break // 跑胡子的胡牌分组和结算随私人快照一起更新
         }
         game.phase = 'FINISHED'
-        room.status = 'FINISHED'
+        room.status = data.status
+        game.deadline = data.deadline
         game.settlement = data.settlement
         game.nextFirstBidSeat = data.nextFirstBidSeat ?? 0
         if (Array.isArray(data.seats)) {
           const prev = new Map(room.seats.map((s) => [s.seat, s]))
           room.seats = data.seats.map((s: any) => ({ ...(prev.get(s.seat) || {}), ...s }))
         }
-        ui.resultVisible = false
-        const mySeq = ++finishSeq
-        setTimeout(() => {
-          if (finishSeq === mySeq && game.phase === 'FINISHED' && game.settlement) ui.resultVisible = true
-        }, ui.undercutReveal ? 1600 : 900)
+        ui.resultVisible = true
         const st = data.settlement
         if (st) {
           const myIsXian = room.yourSeat !== st.dealerSeat
           const iWin = myIsXian === st.xianWin
           sfx.play(iWin ? 'win' : 'lose')
           pushLog(`结算：${st.gradeLabel}，闲家 ${st.xianScore} 分（庄分 ${st.bidScore}）${st.earlyFinish ? ' · 大光提前结束' : ''}`)
-          if (st.earlyFinish) toast('已锁定大光，本局提前结束', 'gold', 2800)
         }
         break
       }
@@ -1073,14 +1052,6 @@ export const useGameStore = defineStore('game', () => {
         toast(data.reason || '你已被移出房间', 'error', 3000)
         if (pausedRoom.value?.roomId === data.roomId) clearPaused()
         goLobbyLocal()
-        break
-      }
-      case 2007: { // SCORE_RESET
-        if (Array.isArray(data.seats)) {
-          const prev = new Map(room.seats.map((s) => [s.seat, s]))
-          room.seats = data.seats.map((s: any) => ({ ...(prev.get(s.seat) || {}), ...s }))
-        }
-        toast('房间所有积分已重置为 0', 'info', 2200)
         break
       }
       case 2040: { // GAME_SNAPSHOT
@@ -1133,7 +1104,7 @@ export const useGameStore = defineStore('game', () => {
     room.yourSeat = data.yourSeat ?? 0
     room.roundNo = data.roundNo ?? room.roundNo
     room.status = data.status || room.status
-    room.fillAi = data.fillAi ?? room.fillAi
+    room.totalRounds = data.totalRounds ?? room.totalRounds
     room.gameType = data.gameType || 'sandaha'
     room.redBlack = data.redBlack ?? true
     room.seats = data.seats || []
@@ -1204,7 +1175,6 @@ export const useGameStore = defineStore('game', () => {
     ui.lastPlayed = null
     ui.lastTrickResult = null
     ui.undercutReveal = null
-    finishSeq++
     ui.resultVisible = game.phase === 'FINISHED' && !!game.settlement
     if (!game.paohuzi && game.phase === 'PLAYING' && game.turnSeat === room.yourSeat) {
       if (game.selectable == null) {
@@ -1229,11 +1199,11 @@ export const useGameStore = defineStore('game', () => {
     sortedHand, isDealer, myTurn, canPlay, play, playPending, canSubmit, canBury, isMyBidTurn, isMyDeclareTurn, canSurrender,
     mySeatInfo, myRoomScore, isRoomOwner, seatScore, phaseLabel, trumpLabel,
     // actions
-    init, verifyGate, login, logout, startSolo, startSoloForce, pauseAndExit, resumePausedGame, clearPaused, abandonPausedRoom,
-    createRoom, joinRoom, leaveRoom, setReady, kickPlayer, dissolveRoom, startRoomGame,
-    deleteRoom, resetScores,
+    init, verifyGate, login, logout, pauseAndExit, resumePausedGame, clearPaused, abandonPausedRoom,
+    createRoom, joinRoom, leaveRoom, setReady, kickPlayer, dissolveRoom, startRoomGame, readyNextRound,
+    deleteRoom,
     bid, declareTrump, confirmBury, toggleCard, clearSelection, hintSelect, playSelected, paohuziAction,
-    surrender, toggleTrustee, startAgain, backToLobby, toast, seatName
+    surrender, toggleTrustee, backToLobby, toast, seatName
   }
 })
 

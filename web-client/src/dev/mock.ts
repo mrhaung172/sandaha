@@ -49,9 +49,9 @@ export function applyMock(scene: string) {
     const url = String(input)
     if (url.startsWith('/api/v1/rooms')) {
       const rooms = [
-        { roomId: 'a', roomCode: '512608', baseStake: 20, status: 'WAITING', roundNo: 0, ownerSeat: 0, ownerUserId: 9, owner: '长沙伢子', fillAi: true, humans: 2, total: 2, createdAt: 0 },
-        { roomId: 'b', roomCode: '730114', baseStake: 10, status: 'WAITING', roundNo: 4, ownerSeat: 0, ownerUserId: 1, owner: '湘江老王', fillAi: false, humans: 3, total: 3, createdAt: 0 },
-        { roomId: 'c', roomCode: '288391', baseStake: 50, status: 'WAITING', roundNo: 0, ownerSeat: 0, ownerUserId: 7, owner: '岳阳楼', fillAi: true, humans: 1, total: 1, createdAt: 0 }
+        { roomId: 'a', roomCode: '512608', baseStake: 1, status: 'WAITING', roundNo: 0, ownerSeat: 0, ownerUserId: 9, owner: '长沙伢子', totalRounds: 8, humans: 2, total: 2, createdAt: 0 },
+        { roomId: 'b', roomCode: '730114', baseStake: 10, status: 'WAITING', roundNo: 0, ownerSeat: 0, ownerUserId: 1, owner: '湘江老王', totalRounds: 16, humans: 3, total: 3, createdAt: 0 },
+        { roomId: 'c', roomCode: '288391', baseStake: 5, status: 'WAITING', roundNo: 0, ownerSeat: 0, ownerUserId: 7, owner: '岳阳楼', totalRounds: 32, humans: 1, total: 1, createdAt: 0 }
       ]
       return new Response(JSON.stringify({ rooms }), { headers: { 'Content-Type': 'application/json' } })
     }
@@ -68,19 +68,20 @@ export function applyMock(scene: string) {
   const room = store.room
   room.roomId = 'r-mock'
   room.roomCode = '836215'
-  room.baseStake = 20
+  room.baseStake = 5
   room.ownerSeat = 0
   room.yourSeat = 0
   room.roundNo = 3
-  room.fillAi = true
+  room.totalRounds = 8
   room.seats = [
     { seat: 0, userId: 1, nickname: '湘江老王', robot: false, online: true, score: 120, ready: true },
-    { seat: 1, userId: 2, nickname: 'AI·铁牛', robot: true, online: true, score: -60, ready: true },
+    { seat: 1, userId: 2, nickname: '铁牛', robot: false, online: true, score: -60, ready: true },
     { seat: 2, userId: 3, nickname: '岳麓山下的风', robot: false, online: true, score: 40, ready: scene !== 'room' },
     { seat: 3, userId: 4, nickname: '橘子洲头', robot: false, online: scene !== 'playing', score: -100, ready: false }
   ]
   if (scene === 'room') {
     room.status = 'WAITING'
+    room.roundNo = 0
     room.seats = room.seats.slice(0, 3)
     store.view = 'room'
     return
@@ -111,8 +112,8 @@ export function applyMock(scene: string) {
       g.hand = [1, 4, 4, 4, 6, 9, 10, 11, 12, 13, 19]
       g.handCounts = [11, 8, 8, 8]
       g.paohuzi = {
-        step: 12, remaining: 18, points: 9, face: 4, source: 3, drawn: false,
-        lastSeat: 3, lastAction: '出牌',
+        step: 12, remaining: 18, points: 9, face: 4, source: 3, drawn: true, autoDraw: false,
+        lastSeat: 3, lastAction: '摸牌',
         melds: [
           [{ kind: 'CHI', cards: [1, 6, 9] }, { kind: 'PENG', cards: [15, 15, 15] }],
           [{ kind: 'CHI', cards: [10, 11, 12] }],
@@ -132,7 +133,7 @@ export function applyMock(scene: string) {
     g.hand = [1, 4, 4, 4, 5, 5, 6, 7, 9, 10, 11, 12, 13, 17, 19]
     g.handCounts = [15, 14, 14, 14]
     g.paohuzi = {
-      step: 0, remaining: 23, points: 0, face: -1, source: 0, drawn: false,
+      step: 0, remaining: 23, points: 0, face: -1, source: 0, drawn: false, autoDraw: false,
       lastSeat: -1, lastAction: '', melds: [[], [], [], []], discards: [[], [], [], []],
       choices: [...new Set(g.hand)].filter(f => f !== 4).map(f => ({ action: '出牌', cards: [f] })),
       winner: -1, winning: [], score: null
@@ -184,6 +185,7 @@ export function applyMock(scene: string) {
   if (scene === 'result') {
     g.phase = 'FINISHED'
     room.status = 'FINISHED'
+    room.roundNo = room.totalRounds
     g.settlement = {
       dealerSeat: 0, bidScore: 65, xianScore: 40, delta: -25, xianWin: false,
       gradeLabel: '小胜', surrender: false, undercutMult: 0, bottomPoints: 15, trickPoints: 40,

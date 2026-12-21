@@ -46,12 +46,14 @@ class PostgresPersistenceTest {
         snap.stateJson = "{}";
         queue.addCritical(event, snap).future.get(5, TimeUnit.SECONDS);
 
-        snap.status = "CLOSED";
+        snap.status = "SETTLING";
         snap.eventSeq = 2;
         snap.stateJson = "{\"done\":true}";
         SettleData settle = new SettleData();
         settle.roomId = settle.gameId = id;
         settle.roomCode = snap.roomCode;
+        snap.roundNo = settle.roundNo = 1;
+        settle.totalRounds = 8;
         settle.ownerUserId = user.id();
         RecordData record = new RecordData();
         record.userId = user.id();
@@ -67,6 +69,8 @@ class PostgresPersistenceTest {
         assertThat(payload).isEqualTo(event.payloadJson.getBytes(StandardCharsets.UTF_8));
         byte[] blob = jdbc.queryForObject("SELECT state_blob FROM t_room_state WHERE room_id=? AND event_seq=2", byte[].class, id);
         assertThat(RecoveryService.gunzip(blob)).isEqualTo(snap.stateJson);
+        assertThat(jdbc.queryForObject("SELECT status FROM t_room WHERE room_id=? AND finished_at IS NULL", String.class, id))
+                .isEqualTo("PLAYING");
         mvc.perform(get("/api/v1/rule-profiles"))
                 .andExpect(jsonPath("$[?(@.profileId == 'hunan_standard')].jsonBody").isNotEmpty());
         mvc.perform(get("/api/v1/users/me/room-scores").cookie(new Cookie(AuthService.COOKIE_NAME, auth.issueToken(user.id()))))
@@ -75,5 +79,15 @@ class PostgresPersistenceTest {
                 .andExpect(jsonPath("$.rooms[0].players[0].totalScore").value(30))
                 .andExpect(jsonPath("$.rooms[0].records[0].isDealer").value(true))
                 .andExpect(jsonPath("$.rooms[0].records[0].playedAt").isNumber());
+
+        snap.status = "FINISHED";
+        snap.roundNo = settle.roundNo = settle.totalRounds;
+        snap.gameId = settle.gameId = UUID.randomUUID().toString();
+        record.scoreAfter += record.coinDelta;
+        queue.addSettle(null, snap, settle).future.get(5, TimeUnit.SECONDS);
+        assertThat(jdbc.queryForObject("SELECT status FROM t_room WHERE room_id=? AND finished_at IS NOT NULL", String.class, id))
+                .isEqualTo("FINISHED");
+        assertThat(jdbc.queryForObject("SELECT SUM(delta) FROM t_room_score_history WHERE room_id=?", Integer.class, id))
+                .isEqualTo(60);
     }
 }

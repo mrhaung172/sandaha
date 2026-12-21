@@ -20,7 +20,7 @@ public class PaohuziRound {
         Choice(String action) { this(action, List.of()); }
     }
     public record Offer(int seat, List<Choice> choices) {}
-    public record View(int step, int remaining, int points, int face, int source, boolean drawn,
+    public record View(int step, int remaining, int points, int face, int source, boolean drawn, boolean autoDraw,
                        int lastSeat, String lastAction, List<List<Meld>> melds,
                        List<List<Integer>> discards, List<Choice> choices, int winner,
                        List<Meld> winning, Score score) {}
@@ -72,6 +72,10 @@ public class PaohuziRound {
         offerDiscard(g, g.dealerSeat, true);
     }
 
+    public boolean awaitingDraw() {
+        return !pending.isEmpty() && pending.getFirst().choices.getFirst().action.equals("摸牌");
+    }
+
     public View view(int seat) {
         var visible = new ArrayList<List<Meld>>();
         for (int i = 0; i < 4; i++) {
@@ -79,12 +83,13 @@ public class PaohuziRound {
             else visible.add(melds.get(i).stream().map(m -> m.kind() == Kind.WEI
                     ? new Meld(Kind.WEI, List.of(-1, -1, -1)) : m).toList());
         }
-        var choices = !pending.isEmpty() && pending.getFirst().seat == seat
+        boolean autoDraw = awaitingDraw();
+        var choices = !autoDraw && !pending.isEmpty() && pending.getFirst().seat == seat
                 ? pending.getFirst().choices : List.<Choice>of();
         // 自摸成偎时只让摸牌者看这张牌，避免其他人从翻牌快照读到暗偎。
         boolean concealed = seat != source && !pending.isEmpty()
                 && pending.getFirst().choices.getFirst().action.equals("偎");
-        return new View(step, pile.size(), points(melds.get(seat)), concealed ? -2 : face, source, drawn, lastSeat, lastAction,
+        return new View(step, pile.size(), points(melds.get(seat)), concealed ? -2 : face, source, drawn, autoDraw, lastSeat, lastAction,
                 visible, discards, choices, winner, winning, score);
     }
 
@@ -263,6 +268,7 @@ public class PaohuziRound {
 
     private void nextDraw(GameEngine g, int after) {
         if (face >= 0) discards.get(source).add(face);
+        else source = -1; // 跑、提后直接轮转，没有新弃牌
         face = -1;
         if (pile.isEmpty()) {
             finish(g, -1);

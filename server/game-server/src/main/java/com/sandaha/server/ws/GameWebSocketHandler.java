@@ -149,31 +149,30 @@ public class GameWebSocketHandler extends TextWebSocketHandler {
             case Protocol.CREATE_ROOM -> {
                 String gameType = str(data, "gameType", "sandaha");
                 if (!gameType.equals("sandaha") && !gameType.equals("paohuzi")) throw new RuleException(20005, "玩法暂未开放");
+                int baseStake = intVal(data, "baseStake", 10);
+                if (baseStake != 1 && baseStake != 5 && baseStake != 10) throw new RuleException(20005, "底注可选 1、5、10");
+                int totalRounds = intVal(data, "totalRounds", 8);
+                if (totalRounds != 8 && totalRounds != 16 && totalRounds != 32) throw new RuleException(20005, "局数可选 8、16、32");
+                boolean solo = boolVal(data, "solo", false);
                 // 一个人可自由进出多个房间：若还在其他等待/已结束房间，先自动退出旧房间
                 if (us.roomId != null && !us.roomId.isBlank()) {
                     RoomActor old = roomManager.get(us.roomId);
                     if (old != null && old.hasUser(uid)) {
-                        if ("PLAYING".equals(old.getStatus())) {
+                        if (old.inMatch()) {
                             throw new RuleException(20005, "你正在对局中，请先结束或退出当前对局");
                         }
                         old.handleLeave(uid, -1);
                     }
                     us.roomId = null;
                 }
-                int baseStake = intVal(data, "baseStake", 10);
-                if (baseStake < 1 || baseStake > 1000) baseStake = 10;
-                int aiSeats = Math.max(0, Math.min(3, intVal(data, "aiSeats", 0)));
-                String aiLevel = str(data, "aiLevel", "L1");
-                boolean fillAi = boolVal(data, "fillAi", aiSeats > 0);
-                boolean autoStart = boolVal(data, "autoStart", aiSeats >= 3);
                 UserService.User user = userService.findById(uid);
                 if (user == null) throw new RuleException(10001, "用户不存在，请重新登录");
-                RoomActor room = roomManager.createRoom(user, baseStake, aiSeats, aiLevel, fillAi, gameType,
+                RoomActor room = roomManager.createRoom(user, baseStake, totalRounds, solo, gameType,
                         boolVal(data, "redBlack", true));
                 us.roomId = room.roomId;
                 sendAck(us, seq);
                 room.onUserOnline(uid);
-                if (autoStart) room.startIfReady(0, -1, true);
+                if (solo) room.handleStartGame(uid, -1);
             }
             case Protocol.JOIN_ROOM -> {
                 String code = str(data, "roomCode", str(data, "code", str(data, "roomId", roomId)));
@@ -183,8 +182,7 @@ public class GameWebSocketHandler extends TextWebSocketHandler {
                 if (us.roomId != null && !us.roomId.isBlank()) {
                     RoomActor old = roomManager.get(us.roomId);
                     if (old != null && old.hasUser(uid) && !old.roomId.equals(code) && !old.roomCode.equals(code)) {
-                        String oldStatus = old.getStatus();
-                        if ("PLAYING".equals(oldStatus)) throw new RuleException(20005, "你正在对局中，请先结束或退出当前对局");
+                        if (old.inMatch()) throw new RuleException(20005, "你正在对局中，请先结束或退出当前对局");
                         old.handleLeave(uid, -1);
                     }
                 }
@@ -197,6 +195,7 @@ public class GameWebSocketHandler extends TextWebSocketHandler {
                 RoomActor room = requireRoom(us, data);
                 room.handleStartGame(uid, seq);
             }
+            case Protocol.NEXT_ROUND -> requireRoom(us, data).handleNextRound(uid, str(data, "gameId", ""), seq);
             case Protocol.READY -> {
                 RoomActor room = requireRoom(us, data);
                 room.handleReady(uid, boolVal(data, "ready", true), seq);
@@ -215,10 +214,6 @@ public class GameWebSocketHandler extends TextWebSocketHandler {
                 if (room == null) throw new RuleException(20001, "房间不存在或已删除");
                 room.handleDeleteRoom(uid, seq);
             }
-            case Protocol.RESET_SCORES -> {
-                RoomActor room = requireRoom(us, data);
-                room.handleResetScores(uid, seq);
-            }
             case Protocol.LEAVE_ROOM -> {
                 // 幂等离开/强制放弃：结束当前对局或移除座位
                 RoomActor room = roomFrom(us, data);
@@ -231,7 +226,7 @@ public class GameWebSocketHandler extends TextWebSocketHandler {
                 RoomActor room = requireRoom(us, data);
                 sendAck(us, seq);
                 us.roomId = null;
-                room.handleDetach(uid);
+                room.onUserOffline(uid);
             }
             case Protocol.GET_SNAPSHOT -> {
                 RoomActor room = roomFrom(us, data);

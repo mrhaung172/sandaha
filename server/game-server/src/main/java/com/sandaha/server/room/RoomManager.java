@@ -95,7 +95,7 @@ public class RoomManager {
         }
     }
 
-    public RoomActor createRoom(UserService.User user, int baseStake, int aiSeats, String aiLevel, boolean fillAi,
+    public RoomActor createRoom(UserService.User user, int baseStake, int totalRounds, boolean solo,
                                 String gameType, boolean redBlack) {
         int active = (int) rooms.asMap().values().stream()
                 .filter(r -> !"WAITING".equals(r.getStatus())).count();
@@ -105,13 +105,12 @@ public class RoomManager {
         String roomId = "R" + Long.toString(System.currentTimeMillis(), 36)
                 + Integer.toString(ThreadLocalRandom.current().nextInt(1296), 36) + "-" + roomSeq.incrementAndGet();
         String code = generateRoomCode();
-        RoomActor actor = new RoomActor(roomId, code, baseStake, fillAi, sessions, persist, mapper, props, scheduler, this, virtualExecutor);
-        actor.setAiLevel(aiLevel);
+        RoomActor actor = new RoomActor(roomId, code, baseStake, totalRounds, sessions, persist, mapper, props, scheduler, this, virtualExecutor);
         actor.gameType = gameType;
         actor.redBlack = redBlack;
         actor.addSeat(user.id(), user.nickname(), false, null);
-        for (int i = 0; i < aiSeats; i++) {
-            actor.addSeat(0L, aiName(i), true, aiLevel == null ? "L1" : aiLevel);
+        if (solo) {
+            for (int i = 0; i < 3; i++) actor.addSeat(0L, aiName(i), true, "L1");
         }
         rooms.put(roomId, actor);
         codeIndex.put(code, roomId);
@@ -143,7 +142,7 @@ public class RoomManager {
             if ("ABORTED".equals(actor.getStatus())) throw new RuleException(20001, "房间不存在或已解散");
             if (actor.hasUser(user.id())) return actor;
             if (!"WAITING".equals(actor.getStatus())) throw new RuleException(20005, "对局进行中或已结束，无法加入");
-            int seat = actor.addOrReplaceRobotSeat(user.id(), user.nickname());
+            int seat = actor.addSeat(user.id(), user.nickname(), false, null);
             if (seat < 0) throw new RuleException(20002, "房间已满");
         }
         return actor;
@@ -155,6 +154,7 @@ public class RoomManager {
         List<RoomActor> list = new ArrayList<>();
         for (RoomActor r : rooms.asMap().values()) {
             if (!"WAITING".equals(r.getStatus()) || !r.gameType.equals(gameType)) continue;
+            if (r.joinedCount() != r.humanCount()) continue;
             if (!r.hasHuman()) continue;
             if (!r.hasOnlineHuman()) continue; // 无人在线的遗留房间不在大厅展示
             if (!kw.isEmpty()) {

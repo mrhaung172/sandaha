@@ -69,7 +69,9 @@ public class RecoveryService implements ApplicationRunner {
                 RoomSnapshot snap = mapper.readValue(gunzip(blob), RoomSnapshot.class);
                 if (snap.roomId == null || snap.seats == null || snap.seats.isEmpty()) continue;
                 if ("PLAYING".equals(snap.status)) replayAfterSnapshot(snap);
-                RoomActor actor = new RoomActor(snap.roomId, snap.roomCode, snap.baseStake, snap.fillAi,
+                // 旧版房间没有约定局数，保留当时的最后一局，不自动加局。
+                int totalRounds = snap.totalRounds > 0 ? snap.totalRounds : Math.max(1, snap.roundNo);
+                RoomActor actor = new RoomActor(snap.roomId, snap.roomCode, snap.baseStake, totalRounds,
                         sessions, persist, mapper, props, scheduler, roomManager, roomManager.virtualExecutor());
                 actor.restore(snap);
                 roomManager.registerRecovered(actor);

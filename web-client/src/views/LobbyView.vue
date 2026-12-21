@@ -16,7 +16,7 @@
       <div v-if="store.pausedRoom" class="paused-banner surface">
         <div class="pb-text">
           <b>{{ gameDef(store.pausedRoom.gameType).name }} · 对局未结束</b>
-          <span class="muted">房间 {{ store.pausedRoom.roomCode }} · 底注 {{ store.pausedRoom.baseStake }} · 第 {{ store.pausedRoom.roundNo }} 局</span>
+          <span class="muted">房间 {{ store.pausedRoom.roomCode }} · 底注 {{ store.pausedRoom.baseStake }} · {{ store.pausedRoom.roundNo }}/{{ store.pausedRoom.totalRounds }} 局</span>
         </div>
         <button class="btn-gold" @click="resumePaused">继续对局</button>
       </div>
@@ -45,8 +45,14 @@
           <h2 class="sec-title">开始游戏</h2>
           <div class="ls-row">
             <span class="ls-label">底注</span>
-            <div class="seg">
-              <button v-for="s in stakes" :key="s" :class="{ active: stake === s }" @click="pickStake(s)">{{ s }}</button>
+            <div class="seg" role="group" aria-label="底注">
+              <button v-for="s in stakes" :key="s" :aria-pressed="stake === s" :class="{ active: stake === s }" @click="pickStake(s)">{{ s }}</button>
+            </div>
+          </div>
+          <div class="ls-row">
+            <span class="ls-label">局数</span>
+            <div class="seg" role="group" aria-label="局数">
+              <button v-for="n in [8, 16, 32]" :key="n" :aria-pressed="totalRounds === n" :class="{ active: totalRounds === n }" @click="totalRounds = n">{{ n }}</button>
             </div>
             <label v-if="selected.id === 'paohuzi'" class="check">
               <input v-model="redBlack" type="checkbox" />带红黑
@@ -59,7 +65,6 @@
             <button class="btn-ghost btn-lg" :disabled="busy" @click="onCreateRoom">创建房间</button>
             <button class="btn-ghost btn-lg" :disabled="busy" @click="onSolo">人机练习</button>
           </div>
-          <label class="check"><input v-model="fillAi" type="checkbox" />空位 AI 补齐</label>
           <form class="ls-join" @submit.prevent="onJoinByCode">
             <input v-model="joinCode" class="field" maxlength="24" inputmode="numeric" placeholder="房间号" />
             <button class="btn-ghost" type="submit" :disabled="busy">加入</button>
@@ -80,10 +85,9 @@
                 <div class="ri-top"><b class="num">{{ r.roomCode }}</b><span class="muted">{{ r.owner }}</span></div>
                 <div class="ri-meta">
                   <span>底注 {{ r.baseStake }}</span>
+                  <span>{{ r.totalRounds }} 局</span>
                   <span v-if="r.gameType === 'paohuzi'">{{ r.redBlack ? '带红黑' : '不带红黑' }}</span>
                   <span>{{ r.total }}/{{ selected.players }} 人</span>
-                  <span v-if="r.fillAi">AI 补齐</span>
-                  <span v-if="r.roundNo > 0">已打 {{ r.roundNo }} 局</span>
                 </div>
               </div>
               <button v-if="isMine(r)" class="btn-text danger" @click="onDeleteRoom(r)">删除</button>
@@ -144,12 +148,12 @@
     <!-- 已有未完成对局 -->
     <div v-if="showNewConfirm" class="modal-mask" @click.self="showNewConfirm = false">
       <div class="modal surface">
-        <h3>还有一局没打完</h3>
+        <h3>对局还没结束</h3>
         <p class="modal-desc">
-          房间 {{ store.pausedRoom?.roomCode }} · 第 {{ store.pausedRoom?.roundNo }} 局<br />开新局会结束这局对局。
+          房间 {{ store.pausedRoom?.roomCode }} · {{ store.pausedRoom?.roundNo }}/{{ store.pausedRoom?.totalRounds }} 局<br />开新桌将放弃原对局，无法从大厅继续。
         </p>
         <div class="modal-actions">
-          <button class="btn-text danger" @click="forceNew">结束旧局并新开</button>
+          <button class="btn-text danger" @click="forceNew">放弃并新开</button>
           <button class="btn-gold" @click="continueOld">继续旧对局</button>
         </div>
       </div>
@@ -195,10 +199,10 @@ interface RoomScoreGroup {
 
 const store = useGameStore()
 const selected = ref<GameDef>(gameDef(localStorage.getItem('sd_game') || DEFAULT_GAME))
-const stakes = [10, 20, 50]
+const stakes = [1, 5, 10]
 const stake = ref(Number(localStorage.getItem('sd_stake')) || 10)
 if (!stakes.includes(stake.value)) stake.value = 10
-const fillAi = ref(true)
+const totalRounds = ref(8)
 const redBlack = ref(true)
 const joinCode = ref('')
 const roomKeyword = ref('')
@@ -317,7 +321,7 @@ function guardPaused(action: () => void) {
 function onCreateRoom() {
   guardPaused(() => {
     setBusy(true)
-    store.createRoom(stake.value, fillAi.value, selected.value.id, redBlack.value)
+    store.createRoom(stake.value, totalRounds.value, selected.value.id, redBlack.value)
   })
 }
 function onQuickJoin() {
@@ -329,15 +333,15 @@ function onQuickJoin() {
 async function quickJoin() {
   try {
     const list = await loadRooms('')
-    const open = list.filter((r) => r.total < selected.value.players &&
+    const room = list.find((r) => r.total < selected.value.players &&
+      r.baseStake === stake.value && r.totalRounds === totalRounds.value &&
       (selected.value.id !== 'paohuzi' || r.redBlack === redBlack.value))
-    const room = open.find((r) => r.baseStake === stake.value) || open[0]
     if (room) {
       store.joinRoom(room.roomCode)
       return
     }
   } catch { /* ignore */ }
-  store.createRoom(stake.value, true, selected.value.id, redBlack.value)
+  store.createRoom(stake.value, totalRounds.value, selected.value.id, redBlack.value)
 }
 function onJoinByCode() {
   const code = joinCode.value.trim()
@@ -367,7 +371,7 @@ function onDeleteRoom(r: RoomSummary) {
 function onSolo() {
   guardPaused(() => {
     setBusy(true)
-    store.startSolo(stake.value, selected.value.id, redBlack.value)
+    store.createRoom(stake.value, totalRounds.value, selected.value.id, redBlack.value, true)
   })
 }
 function forceNew() {

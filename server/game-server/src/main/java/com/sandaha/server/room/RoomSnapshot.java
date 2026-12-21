@@ -15,7 +15,7 @@ public class RoomSnapshot {
     public long ownerUserId;
     public int ownerSeat;
     public int baseStake = 10;
-    public boolean fillAi = true;
+    public int totalRounds;
     public int roundNo;
     public int firstBidSeat;
     public List<SeatSnapshot> seats = new ArrayList<>();

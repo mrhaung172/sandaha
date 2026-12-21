@@ -20,6 +20,7 @@ export class WsClient {
   private manualClose = false
   private listeners: Array<(cmd: number, data: any, roomId: string) => void> = []
   status: WsStatus = 'disconnected'
+  serverOffset = 0
   onOpenCb: (() => void) | null = null
   onStatusCb: ((s: WsStatus) => void) | null = null
 
@@ -64,6 +65,7 @@ export class WsClient {
     this.ws.onmessage = (ev) => {
       try {
         const m = JSON.parse(ev.data) as Envelope
+        if (m.ts) this.serverOffset = m.ts - Date.now()
         for (const cb of this.listeners) cb(m.cmd, m.data ?? {}, m.roomId ?? '')
       } catch (e) {
         console.warn('ws bad message', e)

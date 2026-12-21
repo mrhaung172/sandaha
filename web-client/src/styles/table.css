@@ -142,7 +142,12 @@
   white-space: nowrap;
 }
 .tb-stage { position: relative; flex: 1; min-height: 0; }
-.tb-bottom { position: relative; z-index: 20; padding: 0 12px 8px; }
+.tb-bottom {
+  --seat-space: clamp(100px, calc(18 * var(--board-vw)), 172px);
+  position: relative;
+  z-index: 20;
+  padding: 0 12px 8px;
+}
 
 /* ---------- 座位 ---------- */
 .seat {
@@ -222,16 +227,21 @@
 .seat-pos.seat-right { right: 12px; top: 50%; transform: translateY(-50%); }
 .players-3 .seat-pos.seat-left, .players-3 .seat-pos.seat-right { top: 18%; }
 
-/* ---------- 操作行（我的座位 + 操作条） ---------- */
+/* ---------- 本人座位固定在左下角，操作条居中 ---------- */
 .tb-action-row {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
+  display: flex;
+  justify-content: center;
   align-items: center;
-  gap: 10px;
   min-height: 50px;
 }
-.seat-me { justify-self: start; grid-column: 1; }
-.tb-action { grid-column: 2; display: flex; justify-content: center; min-width: 0; }
+.seat-me {
+  position: absolute;
+  left: 14px;
+  bottom: 14px;
+  max-width: calc(var(--seat-space) - 10px);
+}
+.seat-me .seat-bubble { left: 50%; top: auto; bottom: calc(100% + 6px); transform: translateX(-50%); }
+.tb-action { display: flex; justify-content: center; min-width: 0; }
 
 .action-bar {
   display: flex;
@@ -264,7 +274,10 @@
 .ab-buttons .btn-gold.play-btn { min-width: 110px; }
 
 /* ---------- 手牌 ---------- */
-.tb-hand { display: flex; justify-content: center; }
+/* 左侧给本人座位留位，右侧等宽占位可收缩，让长手牌用足剩余宽度。 */
+.tb-hand { display: flex; justify-content: center; margin-left: var(--seat-space); }
+.tb-hand::after { content: ''; flex: 0 1 var(--seat-space); }
+.tb-hand > * { flex: none; max-width: 100%; }
 .hand { display: flex; flex-direction: column; align-items: center; gap: 10px; padding-top: 20px; }
 .hand.multi { gap: 8px; padding-top: 12px; }
 .hand.interactive { touch-action: none; }
@@ -323,7 +336,10 @@
 .result-row { text-align: left; }
 .rr-delta { font-size: 17px; min-width: 52px; text-align: right; }
 .rr-total { font-size: var(--fs-xs); color: var(--c-muted); min-width: 64px; text-align: right; }
-.wait-owner { font-size: var(--fs-sm); align-self: center; }
+.result-next { min-width: 146px; min-height: 40px; padding-inline: 12px; }
+.result-next.is-on:disabled { opacity: 1; }
+.result-next .num { padding-left: 8px; border-left: 1px solid currentColor; font-size: var(--fs-sm); }
+.result-modal.final .result-head { align-self: center; }
 
 /* ---------- 断线 ---------- */
 .reconnect-mask {
@@ -356,10 +372,7 @@
   .tb-body { margin: 0 6px 6px; }
   .felt { border-radius: 18px; }
   .tb-bottom { padding: 0 6px 6px; }
-  .tb-action-row { grid-template-columns: minmax(0, 1fr); gap: 6px; }
-  .tb-action { grid-column: 1; }
-  /* 我的座位移到舞台左下角，操作条独占整行 */
-  .seat-me { position: absolute; left: 6px; bottom: calc(100% + 8px); }
+  .seat-me { left: 8px; }
   .seat-me .seat-name { display: none; }
   .seat { max-width: 150px; padding-right: 10px; }
   .seat-avatar { width: 34px; height: 34px; }
@@ -405,6 +418,8 @@
     align-items: start;
   }
   .result-head { grid-area: head; }
+  .result-modal.final { grid-template-areas: "head rows" "actions rows"; grid-template-rows: 1fr 1fr; }
+  .result-modal.final .modal-actions { margin-top: 0; }
   .result-detail { grid-area: detail; }
   .result-rows { grid-area: rows; }
   .result-modal .modal-actions { grid-area: actions; }
@@ -416,13 +431,14 @@
 
 @container board (max-width: 640px) and (orientation: landscape) {
   .tb-top { grid-template-columns: auto minmax(0, 1fr) auto; gap: 6px; }
-  .tb-meta { display: none; }
+  .tb-title { flex-direction: column; align-items: center; gap: 0; }
+  .tb-title .brand-mark { font-size: 14px; }
+  .tb-meta { font-size: 10px; }
   .tb-tools { gap: 4px; }
   .seat { max-width: 108px; }
   .seat-pos.seat-left { left: 6px; }
   .seat-pos.seat-right { right: 6px; }
   .seat-me .seat-name, .seat-me .seat-bubble { display: none; }
-  .tb-action-row { grid-template-columns: auto minmax(0, 1fr); gap: 6px; }
   .ab-buttons { gap: 4px; }
   .ab-buttons .btn-gold, .ab-buttons .btn-ghost { padding: 6px 10px; }
   .ab-buttons .btn-gold.play-btn { min-width: 86px; }

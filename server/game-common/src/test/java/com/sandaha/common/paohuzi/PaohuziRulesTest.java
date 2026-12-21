@@ -135,7 +135,9 @@ class PaohuziRulesTest {
         p.act(g, 1, p.step, choices.size() - 1);
         assertTrue(p.passed.get(1).contains(4));
         assertEquals(List.of(4), p.discards.get(0));
-        assertEquals(List.of(new PaohuziRound.Choice("摸牌")), p.view(1).choices());
+        assertTrue(p.view(1).autoDraw());
+        assertTrue(p.view(1).choices().isEmpty());
+        assertEquals(0, p.view(1).source());
         assertTrue(p.melds.get(1).isEmpty());
     }
 

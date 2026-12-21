@@ -15,7 +15,7 @@ public final class Protocol {
     public static final int GET_SNAPSHOT = 1009;
     public static final int DETACH_ROOM = 1012; // 暂离：解绑当前连接但保留房间/对局，供大厅“继续对局”
     public static final int DELETE_ROOM = 1013; // 删除/解散等待或已结束的房间（按房间号，房主可操作）
-    public static final int RESET_SCORES = 1014; // 重置房间内所有座位积分为 0（房主可操作）
+    public static final int NEXT_ROUND = 1015; // 小结时确认提前开下一局
 
     public static final int BID = 1101;
     public static final int DECLARE_TRUMP = 1102;
@@ -36,7 +36,6 @@ public final class Protocol {
     public static final int PLAYER_READY = 2004;
     public static final int ROOM_DISSOLVED = 2005;
     public static final int ROOM_KICKED = 2006;
-    public static final int SCORE_RESET = 2007; // 房间所有座位积分已重置为 0
 
     public static final int GAME_START = 2010;
     public static final int DEAL = 2011;

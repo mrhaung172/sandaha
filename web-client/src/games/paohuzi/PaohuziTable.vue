@@ -1,7 +1,7 @@
 <template>
   <TableShell
-    v-if="p" class="phz" :game="gameDef('paohuzi')" :meta="`第${room.roundNo}局 · 底${room.baseStake}`"
-    :active-seat="g.turnSeat" :marker-seat="g.dealerSeat" :hand-counts="g.handCounts" :trustee="g.trustee"
+    v-if="p" class="phz" :game="gameDef('paohuzi')"
+    :active-seat="p.autoDraw ? -1 : g.turnSeat" :marker-seat="g.dealerSeat" :hand-counts="g.handCounts" :trustee="g.trustee"
     :deadline="g.deadline" :total-ms="25000" :in-game="g.phase === 'PLAYING'" @toggle-trustee="store.toggleTrustee()"
   >
     <template #hud>
@@ -13,21 +13,31 @@
     <template #tools>
       <button class="btn-ghost btn-sm" @click="showRiver = true">牌河</button>
     </template>
+    <template #seat-bubble="{ seat }">
+      <span v-if="seat === p.source && currentCard != null" class="ph-origin" :class="{ drawn: p.drawn }">{{ p.drawn ? '摸' : '出' }}</span>
+    </template>
     <template #stage="{ sideOf }">
-      <div class="ph-heart">
+      <div class="ph-board">
         <div class="ph-stock" :aria-label="`牌墩剩 ${p.remaining} 张`">
           <b class="num">{{ p.remaining }}</b><small>牌墩</small>
         </div>
-        <div class="ph-current" :key="p.step" aria-live="polite">
-          <span v-if="centerCard != null" class="ph-tile" :class="{ red: red(centerCard) }">{{ text(centerCard) }}</span>
-          <strong v-else>{{ p.lastAction || '庄' }}</strong>
-          <small>{{ centerLabel }}</small>
+        <div v-for="(cards, seat) in p.discards" :key="seat" class="ph-lane"
+          :class="['ph-' + sideOf(seat), { dropping: p.autoDraw && seat === p.source }]"
+          :style="{ '--count': cards.length }">
+          <div v-if="cards.length" class="ph-yard" role="group" :aria-label="name(seat) + '的弃牌'">
+            <span v-for="(face, i) in cards" :key="i" class="ph-mini" :class="{ red: red(face) }">{{ text(face) }}</span>
+          </div>
+          <div v-if="p.melds[seat].length" class="ph-groups">
+            <span v-for="(group, i) in p.melds[seat]" :key="i" class="ph-meld" :title="labels[group.kind]">
+              <span v-for="(face, j) in group.cards" :key="j" class="ph-mini" :class="{ red: red(face), hidden: face < 0 }">{{ text(face) }}</span>
+            </span>
+          </div>
+          <div v-if="seat === p.source && currentCard != null" class="ph-current"
+            :key="p.remaining + ':' + currentCard" role="img"
+            :aria-label="name(seat) + (p.drawn ? '摸牌' : '出牌') + text(currentCard)">
+            <span class="ph-tile" :class="{ red: red(currentCard), concealed: currentCard < 0, drawn: p.drawn }">{{ text(currentCard) }}</span>
+          </div>
         </div>
-      </div>
-      <div v-for="(row, seat) in p.melds" :key="seat" class="ph-groups" :class="'ph-' + sideOf(seat)">
-        <span v-for="(group, i) in row" :key="i" class="ph-meld" :title="labels[group.kind]">
-          <span v-for="(face, j) in group.cards" :key="j" class="ph-mini" :class="{ red: red(face), hidden: face < 0 }">{{ text(face) }}</span>
-        </span>
       </div>
     </template>
     <template #action>
@@ -42,10 +52,10 @@
           {{ selected && discardChoice >= 0 ? `出 ${text(selected.face)}` : '出牌' }}
         </button>
       </ActionBar>
-      <ActionBar v-else-if="g.turnSeat === room.yourSeat" status="托管中">
+      <ActionBar v-else-if="!p.autoDraw && g.turnSeat === room.yourSeat" status="托管中">
         <button class="btn-gold btn-sm" @click="store.toggleTrustee()">取消托管</button>
       </ActionBar>
-      <ActionBar v-else-if="g.turnSeat >= 0" :status="`等待 ${name(g.turnSeat)}`" />
+      <ActionBar v-else-if="!p.autoDraw && g.turnSeat >= 0" :status="`等待 ${name(g.turnSeat)}`" />
     </template>
     <template #hand>
       <!-- 回包前保留选中的同字副本位置，避免另一次点选或拖动改变扣牌的列。 -->
@@ -88,7 +98,7 @@
           </template>
           <span v-else>牌墩已摸完</span>
         </template>
-        <template #detail>
+        <template v-if="p.score || room.status === 'SETTLING'" #detail>
           <template v-if="p.score">
             <div class="rd-line">
               <span v-if="room.redBlack">{{ p.score.reds }} 红 ×{{ p.score.multiplier }}</span>
@@ -137,18 +147,11 @@ const showRiver = ref(false)
 const seconds = computed(() => Math.max(0, Math.min(25, Math.ceil((g.deadline - now.value) / 1000))))
 const discardable = computed(() => new Set(store.canPlay ? p.value?.choices.filter(m => m.action === '出牌').map(m => m.cards[0]) : []))
 const discardChoice = computed(() => p.value?.choices.findIndex(m => m.action === '出牌' && m.cards[0] === selected.value?.face) ?? -1)
-const centerCard = computed(() => {
+const currentCard = computed(() => {
   const v = p.value
-  if (!v) return
-  if (v.face === -2) return
-  if (v.face >= 0) return v.face
-  if (['出牌', '摸牌', '过'].includes(v.lastAction)) return v.discards[v.source]?.at(-1)
-})
-const centerLabel = computed(() => {
-  const v = p.value
-  if (!v) return ''
-  if (centerCard.value != null) return name(v.source) + (v.drawn ? ' 翻牌' : ' 打出')
-  return v.lastSeat < 0 ? name(g.dealerSeat) + ' 首出' : name(v.lastSeat)
+  if (!v || v.source < 0) return
+  if (v.face !== -1) return v.face // -2 为其他玩家不可见的暗偎
+  if (v.autoDraw) return v.discards[v.source].at(-1)
 })
 const rows = computed(() => room.seats.map(s => ({
   seat: s.seat, nickname: s.nickname, robot: s.robot, delta: g.settlement.perSeatDelta[s.seat],

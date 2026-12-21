@@ -4,7 +4,7 @@
       <button class="btn-text" @click="onLeave">← 离开房间</button>
       <span class="room-title">
         <b class="brand-mark">{{ game.name }}<template v-if="game.id === 'paohuzi'"> · {{ store.room.redBlack ? '带红黑' : '不带红黑' }}</template></b>
-        <span class="muted">底注 {{ store.room.baseStake }} · {{ store.room.fillAi ? '空位 AI 补齐' : `满 ${game.players} 人开局` }}</span>
+        <span class="muted">底注 {{ store.room.baseStake }} · {{ store.room.totalRounds }} 局</span>
       </span>
       <FullscreenButton class="btn-sm" />
     </header>
@@ -34,7 +34,6 @@
               <em v-if="s.seat === store.room.yourSeat" class="tag tag-me">我</em>
               <em v-if="s.robot" class="tag tag-ai">AI</em>
             </div>
-            <span class="rs-score num" :class="{ pos: (s.score || 0) > 0, neg: (s.score || 0) < 0 }">本房 {{ fmtScore(s.score || 0) }}</span>
             <span class="rs-state" :class="{ ok: isReady(s), off: !s.robot && s.online === false }">
               {{ !s.robot && s.online === false ? '离线' : isReady(s) ? '已准备' : '未准备' }}
             </span>
@@ -46,7 +45,7 @@
           </template>
           <template v-else>
             <span class="rs-plus">+</span>
-            <span class="muted">{{ store.room.fillAi ? 'AI 补位' : '等待加入' }}</span>
+            <span class="muted">等待加入</span>
           </template>
         </div>
       </section>
@@ -55,7 +54,6 @@
         <span class="rb-status">{{ statusText }}</span>
         <div class="rb-actions">
           <template v-if="store.isRoomOwner">
-            <button class="btn-text" @click="showReset = true">重置积分</button>
             <button class="btn-text danger" @click="showDissolve = true">删除房间</button>
             <button class="btn-gold btn-lg" :disabled="!canStart" @click="startGame">开始游戏</button>
           </template>
@@ -79,16 +77,6 @@
         </div>
       </div>
     </div>
-    <div v-if="showReset" class="modal-mask" @click.self="showReset = false">
-      <div class="modal surface">
-        <h3>重置所有积分？</h3>
-        <p class="modal-desc">房间内所有玩家的本房积分将清零。</p>
-        <div class="modal-actions">
-          <button class="btn-ghost" @click="showReset = false">取消</button>
-          <button class="btn-danger" @click="doReset">确认重置</button>
-        </div>
-      </div>
-    </div>
   </div>
 </template>
 
@@ -103,7 +91,6 @@ const store = useGameStore()
 const game = computed(() => gameDef(store.room.gameType))
 const copied = ref(false)
 const showDissolve = ref(false)
-const showReset = ref(false)
 
 const seats = computed<Array<SeatInfo | null>>(() => {
   const arr: Array<SeatInfo | null> = Array.from({ length: game.value.players }, () => null)
@@ -115,28 +102,22 @@ function isReady(s: SeatInfo) {
   return s.robot || !!s.ready || s.seat === store.room.ownerSeat
 }
 
-const notReady = computed(() => store.room.seats.filter((s) => !s.robot && s.seat !== store.room.ownerSeat && !s.ready))
+const offline = computed(() => store.room.seats.filter((s) => !s.robot && !s.online))
+const notReady = computed(() => store.room.seats.filter((s) => !isReady(s)))
 const isFull = computed(() => store.room.seats.length >= game.value.players)
-const canStart = computed(() => {
-  if (!store.room.seats.length) return false
-  if (!store.room.fillAi && !isFull.value) return false
-  return notReady.value.length === 0
-})
+const canStart = computed(() => isFull.value && !offline.value.length && !notReady.value.length)
 const statusText = computed(() => {
   const n = game.value.players
   const list = store.room.seats
-  if (!store.room.fillAi && !isFull.value) return `还差 ${n - list.length} 人`
+  if (!isFull.value) return `还差 ${n - list.length} 人`
+  if (offline.value.length) return `等待 ${offline.value.map((s) => s.nickname).join('、')} 上线`
   if (notReady.value.length) return `等待 ${notReady.value.map((s) => s.nickname).join('、')} 准备`
   if (!store.isRoomOwner) return mySeat.value?.ready ? '等待房主开局' : '请准备'
-  if (!isFull.value) return `${list.length}/${n} 人 · 空位 AI 补齐`
   return '全员就绪'
 })
 
 function initial(s: SeatInfo) {
   return (s.nickname || '?').replace(/^AI·/, '').slice(0, 1)
-}
-function fmtScore(v: number) {
-  return v > 0 ? `+${v}` : String(v)
 }
 function copyCode() {
   sfx.play('click')
@@ -161,10 +142,6 @@ function kick(seat: number) {
 function doDissolve() {
   showDissolve.value = false
   store.dissolveRoom()
-}
-function doReset() {
-  showReset.value = false
-  store.resetScores()
 }
 function onLeave() {
   sfx.play('click')

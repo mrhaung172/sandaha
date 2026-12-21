@@ -148,12 +148,17 @@ public class DbPersistWriter {
                 "ON CONFLICT (room_id) DO UPDATE SET room_code=excluded.room_code, game_id=excluded.game_id, round_no=excluded.round_no, " +
                 "status=excluded.status, event_seq=excluded.event_seq, state_blob=excluded.state_blob, updated_at=excluded.updated_at";
         jdbc.update(sql, s.roomId, s.roomCode, s.gameId, s.roundNo, s.status, s.eventSeq, blob);
+        if ("ABORTED".equals(s.status)) {
+            jdbc.update("UPDATE t_room SET status='ABORTED', finished_at=CURRENT_TIMESTAMP WHERE room_id=?", s.roomId);
+        }
     }
 
     private void applySettle(SettleData s) {
+        boolean finished = s.roundNo >= s.totalRounds;
         jdbc.update("INSERT INTO t_room (room_id, room_code, rule_profile_id, rule_profile_version, base_stake, owner_id, status, created_at, finished_at) " +
-                        "VALUES (?,?,?, 1, ?, ?, 'FINISHED', CURRENT_TIMESTAMP, CURRENT_TIMESTAMP) ON CONFLICT (room_id) DO NOTHING",
-                s.roomId, s.roomCode, s.ruleProfileId, s.baseStake, s.ownerUserId);
+                        "VALUES (?,?,?, 1, ?, ?, ?, CURRENT_TIMESTAMP, CASE WHEN ? THEN CURRENT_TIMESTAMP END) " +
+                        "ON CONFLICT (room_id) DO UPDATE SET status=excluded.status, finished_at=excluded.finished_at",
+                s.roomId, s.roomCode, s.ruleProfileId, s.baseStake, s.ownerUserId, finished ? "FINISHED" : "PLAYING", finished);
         String recSql = "INSERT INTO t_game_record (game_id, room_id, round_no, seat, user_id, nickname, is_dealer, is_surrender, bid_score, trump, " +
                 "xian_score, undercut_mult, bottom_points, grade, coin_delta, duration_ms) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?) " +
                 "ON CONFLICT (game_id, seat) DO NOTHING";

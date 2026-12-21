@@ -109,12 +109,6 @@
           </div>
         </div>
         <div class="modal-actions">
-          <template v-if="store.isRoomOwner">
-            <button v-if="!resetArmed" class="btn-text danger" :disabled="inGame" @click="resetArmed = true">
-              {{ inGame ? '对局结束后可重置积分' : '重置所有积分' }}
-            </button>
-            <button v-else class="btn-danger btn-sm" @click="doReset">确认清零</button>
-          </template>
           <button class="btn-ghost" @click="closeScores">关闭</button>
         </div>
       </div>
@@ -129,7 +123,7 @@
 </template>
 
 <script setup lang="ts">
-import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
+import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useGameStore } from '../../stores/game'
 import { seatSides, type GameDef, type SeatSide } from '../../games/registry'
 import { now, settings, TABLE_THEMES } from '../../game/settings'
@@ -140,7 +134,6 @@ import AppearanceModal from '../AppearanceModal.vue'
 const props = withDefaults(
   defineProps<{
     game: GameDef
-    meta: string
     /** 当前行动座位（显示倒计时环），-1 无 */
     activeSeat?: number
     /** 坐庄 / 地主座位 */
@@ -149,7 +142,7 @@ const props = withDefaults(
     trustee?: number[]
     deadline?: number
     totalMs?: number
-    /** 对局进行中（影响退出方式、托管按钮、积分重置） */
+    /** 对局进行中（影响退出方式、托管按钮） */
     inGame?: boolean
   }>(),
   { activeSeat: -1, markerSeat: -1, handCounts: () => [], trustee: () => [], deadline: 0, totalMs: 25000, inGame: false }
@@ -162,7 +155,10 @@ const menuRef = ref<HTMLElement | null>(null)
 const menuBtnRef = ref<HTMLElement | null>(null)
 const showScores = ref(false)
 const showTheme = ref(false)
-const resetArmed = ref(false)
+watch(() => store.ui.resultVisible, visible => {
+  if (visible) menuOpen.value = showScores.value = showTheme.value = false
+})
+const meta = computed(() => `${store.room.roundNo}/${store.room.totalRounds}局 · 底${store.room.baseStake}`)
 const themeFocus = computed<'all' | 'sandaha' | 'paohuzi'>(() =>
   props.game.id === 'paohuzi' ? 'paohuzi' : props.game.id === 'sandaha' ? 'sandaha' : 'all'
 )
@@ -201,7 +197,6 @@ function closeMenu() {
 }
 function openScores() {
   closeMenu()
-  resetArmed.value = false
   showScores.value = true
 }
 function openTheme() {
@@ -210,11 +205,6 @@ function openTheme() {
 }
 function closeScores() {
   showScores.value = false
-  resetArmed.value = false
-}
-function doReset() {
-  store.resetScores()
-  resetArmed.value = false
 }
 function copyCode() {
   const code = store.room.roomCode

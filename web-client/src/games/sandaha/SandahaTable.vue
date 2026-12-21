@@ -1,7 +1,6 @@
 <template>
   <TableShell
     :game="game"
-    :meta="meta"
     :active-seat="isPhaseActive ? actorSeat : -1"
     :marker-seat="g.dealerSeat"
     :hand-counts="isPhaseActive ? g.handCounts : []"
@@ -234,7 +233,6 @@ const TRUMPS = [
 ]
 const trumpOptions = TRUMPS
 
-const meta = computed(() => `第${store.room.roundNo || 1}局 · 底${store.room.baseStake}`)
 const isTrustee = computed(() => g.trustee[store.room.yourSeat] === 1)
 const isPhaseActive = computed(() => ['BIDDING', 'DECLARE_TRUMP', 'BURY_BOTTOM', 'PLAYING'].includes(g.phase))
 const actorSeat = computed(() => {

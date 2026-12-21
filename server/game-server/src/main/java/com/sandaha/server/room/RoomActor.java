@@ -40,6 +40,7 @@ import java.util.concurrent.ThreadLocalRandom;
  */
 public class RoomActor {
     private static final SecureRandom SECURE = new SecureRandom();
+    private static final long INTERMISSION_MS = 8_000;
 
     public static class Seat {
         public int seat;
@@ -49,12 +50,13 @@ public class RoomActor {
         public String aiLevel = "L1";
         public boolean online;
         public int score;      // 房间维度积分（新进入房间为 0，可为负）
-        public boolean ready;  // 准备状态（房主视为已准备）
+        public boolean ready;  // 首局房主默认准备，局间所有真人重新确认
     }
 
     public final String roomId;
     public final String roomCode;
     public final int baseStake;
+    public final int totalRounds;
     String gameType = "sandaha";
     boolean redBlack = true;
 
@@ -62,8 +64,6 @@ public class RoomActor {
         if (gameType.equals("paohuzi")) return redBlack ? "paohuzi_red_black" : "paohuzi_plain";
         return "hunan_standard";
     }
-    private boolean fillAi = true; // 开局时空位是否由 AI 补齐
-    private String aiLevel = "L1";
 
     private final List<Seat> seats = new ArrayList<>(4);
     private int ownerSeat = 0;
@@ -72,7 +72,6 @@ public class RoomActor {
     private String status = "WAITING";
     private GameEngine game;
     private int firstBidSeat = 0;
-    private int nextFirstBidSeat = -1; // 上一局结算确定的下一局起叫座位（返回等待后仍保留）
     private long deadline = 0;
     private int eventSeq = 0;
     private long createdAt = System.currentTimeMillis();
@@ -95,13 +94,13 @@ public class RoomActor {
     private int turnToken = 0;
     private volatile boolean disposed = false;
 
-    public RoomActor(String roomId, String roomCode, int baseStake, boolean fillAi,
+    public RoomActor(String roomId, String roomCode, int baseStake, int totalRounds,
                      SessionRegistry sessions, PersistQueue persist, ObjectMapper mapper,
                      AppProperties props, TaskScheduler scheduler, RoomManager manager, Executor delegate) {
         this.roomId = roomId;
         this.roomCode = roomCode;
         this.baseStake = baseStake;
-        this.fillAi = fillAi;
+        this.totalRounds = totalRounds;
         this.sessions = sessions;
         this.persist = persist;
         this.mapper = mapper;
@@ -118,6 +117,7 @@ public class RoomActor {
     }
 
     public String getStatus() { return status; }
+    public boolean inMatch() { return "PLAYING".equals(status) || "SETTLING".equals(status); }
     public int getRoundNo() { return roundNo; }
     public long getOwnerUserId() { return ownerUserId; }
     public long getLastActiveAt() { return lastActiveAt; }
@@ -171,34 +171,6 @@ public class RoomActor {
         return -1;
     }
 
-    /** 真人加入：优先坐空位，若空位已满但存在 AI 补位座位则顶替该 AI（房间积分重新从 0 开始）。 */
-    public int addOrReplaceRobotSeat(long userId, String nickname) {
-        if (hasUser(userId)) return seatOfUser(userId);
-        int seat = addSeat(userId, nickname, false, null);
-        if (seat >= 0) return seat;
-        for (int i = 0; i < 4; i++) {
-            Seat s = seats.get(i);
-            if (s != null && s.robot) {
-                s.userId = userId;
-                s.nickname = nickname;
-                s.robot = false;
-                s.aiLevel = null;
-                s.online = true;
-                s.score = 0;
-                s.ready = false;
-                emptyAt = 0;
-                return i;
-            }
-        }
-        return -1;
-    }
-
-    public void setAiLevel(String aiLevel) {
-        this.aiLevel = aiLevel == null ? "L1" : aiLevel;
-    }
-
-    public boolean isFillAi() { return fillAi; }
-    public String getAiLevel() { return aiLevel; }
     public String getOwnerNickname() {
         Seat s = seats.get(ownerSeat);
         return s == null ? "" : s.nickname;
@@ -227,7 +199,7 @@ public class RoomActor {
                 "roomId", roomId, "roomCode", roomCode, "baseStake", baseStake,
                 "gameType", gameType, "redBlack", redBlack,
                 "status", status, "roundNo", roundNo, "ownerSeat", ownerSeat,
-                "ownerUserId", ownerUserId, "owner", getOwnerNickname(), "fillAi", fillAi,
+                "ownerUserId", ownerUserId, "owner", getOwnerNickname(), "totalRounds", totalRounds,
                 "humans", humanCount(), "total", joinedCount(),
                 "seats", seatBrief, "createdAt", createdAt);
     }
@@ -239,7 +211,6 @@ public class RoomActor {
         this.ownerUserId = snap.ownerUserId;
         this.roundNo = snap.roundNo;
         this.status = snap.status;
-        this.fillAi = snap.fillAi;
         this.game = snap.game;
         this.firstBidSeat = snap.firstBidSeat;
         this.deadline = snap.deadline;
@@ -273,7 +244,7 @@ public class RoomActor {
         rs.ownerUserId = ownerUserId;
         rs.ownerSeat = ownerSeat;
         rs.baseStake = baseStake;
-        rs.fillAi = fillAi;
+        rs.totalRounds = totalRounds;
         rs.roundNo = roundNo;
         rs.firstBidSeat = firstBidSeat;
         rs.deadline = deadline;
@@ -340,7 +311,7 @@ public class RoomActor {
             if (s == null) continue;
             list.add(Maps.map("seat", s.seat, "userId", s.userId, "nickname", s.nickname,
                     "robot", s.robot, "aiLevel", s.aiLevel, "online", s.online,
-                    "score", s.score, "ready", s.ready || s.seat == ownerSeat,
+                    "score", s.score, "ready", s.ready,
                     "isOwner", s.seat == ownerSeat));
         }
         return list;
@@ -363,7 +334,7 @@ public class RoomActor {
                 "roomId", roomId, "roomCode", roomCode, "baseStake", baseStake,
                 "ruleProfileId", ruleProfileId(), "gameType", gameType, "redBlack", redBlack,
                 "ownerSeat", ownerSeat, "ownerUserId", ownerUserId,
-                "fillAi", fillAi, "roundNo", roundNo, "status", status, "yourSeat", yourSeat, "seats", seatsList());
+                "totalRounds", totalRounds, "roundNo", roundNo, "status", status, "yourSeat", yourSeat, "seats", seatsList());
         return m;
     }
 
@@ -474,8 +445,14 @@ public class RoomActor {
         lastActiveAt = System.currentTimeMillis();
         ScheduledFuture<?> of = offlineTimers.remove(idx);
         if (of != null) of.cancel(false);
-        boolean active = game != null && !"FINISHED".equals(status) && game.phase != GamePhase.FINISHED;
-        if (active) {
+        if ("SETTLING".equals(status) && turnTimer == null) {
+            if (cleanupFuture != null) {
+                cleanupFuture.cancel(false);
+                cleanupFuture = null;
+            }
+            if (deadline <= System.currentTimeMillis()) deadline = System.currentTimeMillis() + INTERMISSION_MS;
+            scheduleNextRound();
+        } else if ("PLAYING".equals(status)) {
             // 重启后首位真人回桌才恢复计时，其余未回桌的真人按离线规则处理。
             if (cleanupFuture != null) {
                 cleanupFuture.cancel(false);
@@ -511,6 +488,10 @@ public class RoomActor {
         Seat s = seats.get(idx);
         s.online = false;
         lastActiveAt = System.currentTimeMillis();
+        if ("SETTLING".equals(status)) {
+            checkNextRoundReady();
+            return;
+        }
         sendRoomStateToAll();
         if (game == null || !"PLAYING".equals(status)) return;
         scheduleOfflineTrustee(idx);
@@ -520,78 +501,28 @@ public class RoomActor {
 
     // ====================== 开始新一局 ======================
 
-    public void startIfReady(long reqUserId, int reqSeq, boolean autoStart) {
+    public void handleStartGame(long userId, int reqSeq) {
         submit(() -> {
             try {
-                if ("PLAYING".equals(status) && game != null && game.phase != GamePhase.FINISHED) {
-                    if (reqUserId > 0) sendError(reqUserId, reqSeq, 20005, "对局进行中");
-                    return;
+                if (!"WAITING".equals(status)) throw new RuleException(20005, "当前不能开局");
+                if (userId != ownerUserId) throw new RuleException(20004, "只有房主可以开始游戏");
+                if (!isFull()) throw new RuleException(20005, "等待其他玩家入座");
+                for (Seat st : seats) {
+                    if (!st.robot && (!st.online || !st.ready)) throw new RuleException(20005, "等待玩家上线并准备");
                 }
-                if (!autoStart && reqUserId > 0 && reqUserId != ownerUserId) {
-                    sendError(reqUserId, reqSeq, 20004, "只有房主可以开始游戏");
-                    return;
-                }
-                if (!autoStart) {
-                    if (!isFull()) {
-                        if (fillAi) {
-                            fillEmptyWithAi();
-                        } else {
-                            if (reqUserId > 0) sendError(reqUserId, reqSeq, 20005, "等待其他玩家入座");
-                            return;
-                        }
-                    }
-                    for (Seat st : seats) {
-                        if (st == null || st.robot) continue;
-                        if (st.seat == ownerSeat) continue;
-                        if (!st.ready) {
-                            if (reqUserId > 0) sendError(reqUserId, reqSeq, 20005, "还有玩家未准备");
-                            return;
-                        }
-                    }
-                }
-                if (!isFull()) {
-                    if (reqUserId > 0) sendError(reqUserId, reqSeq, 20005, "等待玩家入座");
-                    return;
-                }
-                doStartNextRound(reqUserId, reqSeq);
+                doStartNextRound(userId, reqSeq);
             } catch (RuleException e) {
-                sendError(reqUserId, reqSeq, e.getCode(), e.getMessage());
+                sendError(userId, reqSeq, e.getCode(), e.getMessage());
             } catch (Exception e) {
                 e.printStackTrace();
-                sendError(reqUserId, reqSeq, 50000, "服务器内部错误");
+                sendError(userId, reqSeq, 50000, "服务器内部错误");
             }
         });
     }
 
-    private void fillEmptyWithAi() {
-        String[] names = {"AI·湘妹", "AI·老倌", "AI·满哥"};
-        int aiIdx = 0;
-        for (int i = 0; i < 4; i++) {
-            if (seats.get(i) != null) continue;
-            Seat s = new Seat();
-            s.seat = i;
-            s.userId = 0L;
-            String base = names[aiIdx++ % names.length];
-            String name = base;
-            for (Seat ex : seats) {
-                if (ex != null && name.equals(ex.nickname)) name = base + "·" + (i + 1);
-            }
-            s.nickname = name;
-            s.robot = true;
-            s.aiLevel = aiLevel;
-            s.online = true;
-            s.ready = true;
-            s.score = 0;
-            seats.set(i, s);
-        }
-    }
-
     private void doStartNextRound(long reqUserId, int reqSeq) {
         roundNo++;
-        int fbs;
-        if (nextFirstBidSeat >= 0) fbs = nextFirstBidSeat;
-        else if (game != null && game.settlement != null) fbs = game.settlement.nextFirstBidSeat;
-        else fbs = ThreadLocalRandom.current().nextInt(4);
+        int fbs = game == null ? ThreadLocalRandom.current().nextInt(4) : game.settlement.nextFirstBidSeat;
         String gid = "G" + Long.toString(System.currentTimeMillis(), 36)
                 + Integer.toString(ThreadLocalRandom.current().nextInt(1296), 36) + "R" + roundNo;
         long seed = SECURE.nextLong();
@@ -602,6 +533,12 @@ public class RoomActor {
             phz.redBlack = redBlack;
         }
         ng.startNewRound(gid, roundNo, fbs, seed, baseStake, phz);
+        // 连局时，离线且已有托管的玩家不再每局重新等待两分钟。
+        for (Seat st : seats) {
+            if (st.robot || st.online) continue;
+            if (game != null && game.trustee[st.seat] == 1) ng.applyTrustee(st.seat, true);
+            else scheduleOfflineTrustee(st.seat);
+        }
         this.game = ng;
         this.status = "PLAYING";
         this.eventSeq = 0;
@@ -611,24 +548,21 @@ public class RoomActor {
         this.deadline = System.currentTimeMillis() + phaseSec() * 1000L;
 
         recordCritical("DEAL", Maps.map("seed", seed, "firstBidSeat", fbs, "roundNo", roundNo,
-                "gameType", gameType, "redBlack", redBlack), false);
+                "totalRounds", totalRounds, "gameType", gameType, "redBlack", redBlack), false);
 
         sendRoomStateToAll();
         if (phz != null) {
-            for (Seat st : seats) {
-                if (!st.robot && !st.online) scheduleOfflineTrustee(st.seat);
-                sendGameSnapshot(st.seat);
-            }
+            for (Seat st : seats) sendGameSnapshot(st.seat);
             if (reqUserId > 0) sendAck(reqUserId, reqSeq);
             scheduleTurn();
             return;
         }
-        broadcast(Protocol.GAME_START, Maps.map("roundNo", roundNo, "firstBidSeat", fbs,
+        broadcast(Protocol.GAME_START, Maps.map("roundNo", roundNo, "totalRounds", totalRounds, "firstBidSeat", fbs,
+                "trustee", game.trustee,
                 "baseStake", baseStake, "roomCode", roomCode, "gameId", gid, "seats", seatsList()));
         for (int s = 0; s < 4; s++) {
             Seat st = seats.get(s);
             if (st != null && !st.robot) {
-                if (!st.online) scheduleOfflineTrustee(s);
                 sendToSeat(s, Protocol.DEAL, Maps.map("seat", s, "hand", new ArrayList<>(game.hands.get(s)),
                         "handCounts", handCounts(), "firstBidSeat", fbs, "deadline", deadline, "roundNo", roundNo));
             }
@@ -637,10 +571,6 @@ public class RoomActor {
                 "minNext", 80, "deadline", deadline, "forced", game.isForcedBid(game.currentBidder)));
         if (reqUserId > 0) sendAck(reqUserId, reqSeq);
         scheduleTurn();
-    }
-
-    public void handleStartGame(long userId, int reqSeq) {
-        startIfReady(userId, reqSeq, false);
     }
 
     // ====================== 事件持久化辅助 ======================
@@ -797,6 +727,10 @@ public class RoomActor {
                 sendError(userId, reqSeq, 20005, "当前不是这局跑胡子");
                 return;
             }
+            if (game.paohuzi.awaitingDraw()) {
+                sendError(userId, reqSeq, 30009, "正在自动摸牌");
+                return;
+            }
             try {
                 doPaohuzi(seat, step, choice, false);
                 sendAck(userId, reqSeq);
@@ -814,7 +748,7 @@ public class RoomActor {
         if (game.phase == GamePhase.FINISHED) finalizeGame();
         else deadline = lastActiveAt + phaseSec() * 1000L;
         for (Seat st : seats) sendGameSnapshot(st.seat);
-        scheduleTurn();
+        if (game.phase != GamePhase.FINISHED) scheduleTurn();
     }
 
     // ====================== 三打哈出牌 ======================
@@ -907,15 +841,16 @@ public class RoomActor {
 
     private void finalizeGame() {
         cancelTimers();
-        status = "FINISHED";
-        deadline = 0;
+        boolean more = roundNo < totalRounds;
+        status = more ? "SETTLING" : "FINISHED";
+        deadline = more ? System.currentTimeMillis() + INTERMISSION_MS : 0;
         SettlementResult r = game.settlement;
         if (r == null) return;
-        nextFirstBidSeat = r.nextFirstBidSeat;
         // 房间维度积分：每局结算累加到各座位本房积分（可为负），不绑定个人账号
         for (int s = 0; s < 4; s++) {
             Seat st = seats.get(s);
-            if (st != null && r.perSeatDelta != null && s < r.perSeatDelta.length) {
+            st.ready = st.robot;
+            if (r.perSeatDelta != null && s < r.perSeatDelta.length) {
                 st.score += r.perSeatDelta[s];
             }
         }
@@ -936,13 +871,47 @@ public class RoomActor {
             if (st == null) continue;
             seatOut.add(Maps.map("seat", s, "userId", st.userId, "nickname", st.nickname,
                     "robot", st.robot, "coinDelta", r.perSeatDelta[s], "score", st.score,
-                    "online", st.online, "ready", st.ready || s == ownerSeat, "isOwner", s == ownerSeat));
+                    "online", st.online, "ready", st.ready, "isOwner", s == ownerSeat));
         }
         broadcast(Protocol.GAME_OVER, Maps.map("gameId", game.gameId, "roundNo", roundNo,
+                "totalRounds", totalRounds, "status", status, "deadline", deadline,
                 "settlement", r, "nextFirstBidSeat", r.nextFirstBidSeat, "baseStake", baseStake,
                 "roomCode", roomCode, "seats", seatOut));
         sendRoomStateToAll();
         lastActiveAt = System.currentTimeMillis();
+        if (more) scheduleNextRound();
+    }
+
+    public void handleNextRound(long userId, String gameId, int reqSeq) {
+        submit(() -> {
+            // 到点已发牌，或重复点击的旧请求到达时，不影响新一局。
+            if (!"SETTLING".equals(status) || !game.gameId.equals(gameId)) return;
+            int idx = seatOfUser(userId);
+            if (idx < 0) return;
+            Seat seat = seats.get(idx);
+            if (!seat.online || seat.ready) return;
+            seat.ready = true;
+            sendAck(userId, reqSeq);
+            checkNextRoundReady();
+        });
+    }
+
+    private void checkNextRoundReady() {
+        if (hasOnlineHuman() && seats.stream().noneMatch(s -> !s.robot && s.online && !s.ready)) {
+            doStartNextRound(0, -1);
+        } else {
+            sendRoomStateToAll();
+        }
+    }
+
+    private void scheduleNextRound() {
+        int token = ++turnToken;
+        turnTimer = scheduler.schedule(() -> submit(() -> {
+            if (token != turnToken || !"SETTLING".equals(status)) return;
+            turnTimer = null;
+            if (hasOnlineHuman()) doStartNextRound(0, -1);
+            else scheduleOfflineCleanup();
+        }), Instant.ofEpochMilli(deadline));
     }
 
     private SettleData buildSettleData() {
@@ -953,6 +922,7 @@ public class RoomActor {
         sd.roomId = roomId;
         sd.roomCode = roomCode;
         sd.roundNo = roundNo;
+        sd.totalRounds = totalRounds;
         sd.baseStake = baseStake;
         Seat owner = seats.get(ownerSeat);
         sd.ownerUserId = owner == null ? 0 : owner.userId;
@@ -987,7 +957,7 @@ public class RoomActor {
             int seat = seatOfUser(userId);
             if (seat < 0) { sendError(userId, reqSeq, 20004, "你不在该房间中"); return; }
             try {
-                if (game == null || "FINISHED".equals(status)) throw new RuleException(20005, "当前没有进行中的对局");
+                if (!"PLAYING".equals(status)) throw new RuleException(20005, "当前没有进行中的对局");
                 game.applyTrustee(seat, auto);
                 if (!auto && game.lastActionAt != null) game.lastActionAt[seat] = System.currentTimeMillis();
                 broadcast(Protocol.TRUSTEE_STATE, Maps.map("seat", seat, "auto", auto));
@@ -1017,21 +987,6 @@ public class RoomActor {
             sendRoomState(seat);
             sendGameSnapshot(seat);
             sendAck(userId, reqSeq);
-        });
-    }
-
-    /** 暂离：解绑连接但保留房间/对局，离线满 2 分钟才自动托管，玩家可随时回来继续。 */
-    public void handleDetach(long userId) {
-        submit(() -> {
-            int idx = seatOfUser(userId);
-            if (idx < 0) return;
-            Seat s = seats.get(idx);
-            s.online = false;
-            lastActiveAt = System.currentTimeMillis();
-            sendRoomStateToAll();
-            if (game == null || !"PLAYING".equals(status)) return;
-            scheduleOfflineTrustee(idx);
-            if (game.actorSeat() == idx) scheduleTurn();
         });
     }
 
@@ -1110,7 +1065,7 @@ public class RoomActor {
                 int seat = seatOfUser(userId);
                 if (seat < 0) throw new RuleException(20004, "你不在该房间中");
                 if (seat != ownerSeat) throw new RuleException(20004, "只有房主可以解散房间");
-                if ("PLAYING".equals(status)) throw new RuleException(20005, "对局进行中，请先结束或离开对局");
+                if (inMatch()) throw new RuleException(20005, "对局进行中，请先结束或离开对局");
                 doDeleteRoom(userId, reqSeq);
             } catch (RuleException e) {
                 sendError(userId, reqSeq, e.getCode(), e.getMessage());
@@ -1125,7 +1080,7 @@ public class RoomActor {
     public void handleDeleteRoom(long userId, int reqSeq) {
         submit(() -> {
             try {
-                if ("PLAYING".equals(status) && game != null && game.phase != GamePhase.FINISHED) {
+                if (inMatch()) {
                     throw new RuleException(20005, "对局进行中，不能删除房间");
                 }
                 doDeleteRoom(userId, reqSeq);
@@ -1149,45 +1104,16 @@ public class RoomActor {
         manager.removeRoom(roomId);
     }
 
-    /** 重置房间内所有座位积分为 0（房主，对局结束后或等待开局时可用） */
-    public void handleResetScores(long userId, int reqSeq) {
-        submit(() -> {
-            try {
-                int seat = seatOfUser(userId);
-                if (seat < 0) throw new RuleException(20004, "你不在该房间中");
-                if (seat != ownerSeat) throw new RuleException(20004, "只有房主可以重置积分");
-                if ("PLAYING".equals(status) && game != null && game.phase != GamePhase.FINISHED) {
-                    throw new RuleException(20005, "对局进行中不能重置积分");
-                }
-                for (Seat s : seats) {
-                    if (s != null) s.score = 0;
-                }
-                lastActiveAt = System.currentTimeMillis();
-                if (game != null && "FINISHED".equals(status)) {
-                    eventSeq++;
-                    EventData ev = new EventData(game.gameId, eventSeq, roomId, "SCORE_RESET",
-                            toJson(Maps.map("seats", seatsList())), false);
-                    PersistOp op = persist.addCritical(ev, buildSnapshotData());
-                    persist.await(op, 1500);
-                }
-                broadcast(Protocol.SCORE_RESET, Maps.map("seats", seatsList()));
-                sendRoomStateToAll();
-                sendAck(userId, reqSeq);
-            } catch (RuleException e) {
-                sendError(userId, reqSeq, e.getCode(), e.getMessage());
-            } catch (Exception e) {
-                e.printStackTrace();
-                sendError(userId, reqSeq, 50000, "服务器内部错误");
-            }
-        });
-    }
-
     public void handleLeave(long userId, int reqSeq) {
         submit(() -> {
             int seat = seatOfUser(userId);
             if (seat < 0) { sendError(userId, reqSeq, 20004, "你不在该房间中"); return; }
-            if ("WAITING".equals(status) || "FINISHED".equals(status)) {
-                boolean wasFinished = "FINISHED".equals(status);
+            if ("FINISHED".equals(status)) {
+                // 保留终局的四家总分，其他人仍可查看。
+                seats.get(seat).online = false;
+                return;
+            }
+            if ("WAITING".equals(status)) {
                 seats.set(seat, null);
                 ScheduledFuture<?> off = offlineTimers.remove(seat);
                 if (off != null) off.cancel(false);
@@ -1204,17 +1130,6 @@ public class RoomActor {
                             ownerUserId = ns.userId;
                             ns.ready = true;
                         }
-                    }
-                }
-                if (wasFinished && hasHuman()) {
-                    // 单局结束后有人退出/离开房间：空出座位并回到等待开局状态，其他玩家可加入
-                    status = "WAITING";
-                    game = null;
-                    deadline = 0;
-                    for (Seat st : seats) {
-                        if (st == null) continue;
-                        if (st.robot) { st.ready = true; continue; }
-                        st.ready = st.seat == ownerSeat;
                     }
                 }
                 sendRoomStateToAll();
@@ -1247,7 +1162,6 @@ public class RoomActor {
                         if (st != null && !st.robot && st.seat != seat) {
                             ownerSeat = st.seat;
                             ownerUserId = st.userId;
-                            st.ready = true;
                             break;
                         }
                     }
@@ -1297,9 +1211,10 @@ public class RoomActor {
         if (actor < 0 || actor >= 4) return;
         Seat s = seats.get(actor);
         if (s == null) return;
-        boolean auto = s.robot || game.trustee[actor] == 1;
-        if (auto) {
-            long delay = s.robot ? 900 : 400;
+        // 摸牌是桌面自动动作，留出看牌和落牌的时间。其余操作保留原有计时。
+        boolean draw = game.paohuzi != null && game.paohuzi.awaitingDraw();
+        if (draw || s.robot || game.trustee[actor] == 1) {
+            long delay = draw ? 1200 : s.robot ? 900 : 400;
             autoFuture = scheduler.schedule(() -> submit(() -> safeAuto(actor, token)),
                     Instant.now().plusMillis(delay));
         } else if (!s.online) {
@@ -1411,9 +1326,9 @@ public class RoomActor {
         for (Seat s : seats) if (s != null) s.online = false;
         if (game == null) return;
         if (game.phase == GamePhase.FINISHED) {
-            // 已结束的快照与战绩、积分一起提交过。仅回放末手才结束的牌局需要结算。
-            if ("FINISHED".equals(status)) nextFirstBidSeat = game.settlement.nextFirstBidSeat;
-            else finalizeGame();
+            // 只有从行牌快照回放到末手才需要补记积分。已结算的中间局等真人回桌后继续。
+            if ("PLAYING".equals(status)) finalizeGame();
+            else if ("SETTLING".equals(status)) scheduleOfflineCleanup();
             return;
         }
         status = "PLAYING";
@@ -1427,12 +1342,14 @@ public class RoomActor {
         // 避免玩家未回来时后台按旧 deadline 自动代叫分/代出牌
         cancelTimers();
         deadline = now + phaseSec() * 1000L;
+        scheduleOfflineCleanup();
+    }
+
+    private void scheduleOfflineCleanup() {
         long grace = props.getRecovery().getOfflineGraceSec();
         cleanupFuture = scheduler.schedule(() -> submit(() -> {
             if (disposed) return;
-            boolean anyOnline = false;
-            for (Seat s : seats) if (s != null && !s.robot && s.online) anyOnline = true;
-            if (!anyOnline && game != null && game.phase != GamePhase.FINISHED) {
+            if (!hasOnlineHuman() && inMatch()) {
                 status = "ABORTED";
                 cancelTimers();
                 emptyAt = System.currentTimeMillis();

@@ -10,6 +10,8 @@ import com.sandaha.server.persist.PersistQueue;
 import com.sandaha.server.ws.Protocol;
 import com.sandaha.server.ws.SessionRegistry;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.scheduling.TaskScheduler;
 
@@ -35,7 +37,7 @@ class RoomActorTest {
             if (cmd == Protocol.GAME_SNAPSHOT) snapshots.put(userId, data);
         }
     };
-    private final RoomActor room = new RoomActor("room", "123456", 10, true, sessions, persist,
+    private final RoomActor room = new RoomActor("room", "123456", 10, 8, sessions, persist,
             mapper, new AppProperties(), scheduler, null, Runnable::run);
     private final RecoveryService recovery = new RecoveryService(jdbc, mapper, null, null, sessions, persist, null, scheduler);
 
@@ -46,8 +48,9 @@ class RoomActorTest {
         room.addSeat(0, "D", true, null);
         var state = room.buildSnapshotObject();
         state.status = "PLAYING";
+        state.roundNo = 8;
         state.game = new GameEngine();
-        state.game.startNewRound("G", 1, 0, 4, 10); // 0 号位恰有 7 张常主
+        state.game.startNewRound("G", 8, 0, 4, 10); // 0 号位恰有 7 张常主
         room.restore(state);
         return state.game;
     }
@@ -57,8 +60,7 @@ class RoomActorTest {
         room.gameType = "paohuzi";
         assertThat(room.summary()).containsEntry("redBlack", true);
         room.redBlack = false;
-        for (int user = 1; user <= 4; user++) room.addSeat(user, "P" + user, false, null);
-        room.startIfReady(0, -1, true);
+        startFourPlayers(room);
         var before = mapper.readValue(mapper.writeValueAsBytes(room.buildSnapshotObject()), RoomSnapshot.class);
         assertThat(before.gameType).isEqualTo("paohuzi");
         assertThat(before.redBlack).isFalse();
@@ -80,6 +82,47 @@ class RoomActorTest {
         assertThat(g.paohuzi.redBlack).isFalse();
         assertThat(g.hands).isEqualTo(room.buildSnapshotObject().game.hands);
         assertThat(g.paohuzi.view(actor)).isEqualTo(room.buildSnapshotObject().game.paohuzi.view(actor));
+    }
+
+    @Test
+    void recoveredDrawIsAutomaticAndStopsForAnotherPlayersOffer() {
+        var g = restoreRound();
+        room.gameType = "paohuzi";
+        var p = new PaohuziRound();
+        g.startNewRound("auto", 8, 0, 21, 10, p);
+        g.hands.set(0, List.of(8));
+        g.hands.set(1, List.of(2, 3, 4, 4, 5, 14, 19));
+        g.hands.set(2, List.of(0, 1));
+        g.hands.set(3, List.of(7, 8));
+        p.pile = new ArrayList<>(List.of(4, 10, 11));
+        p.pending.clear();
+        p.pending.add(new PaohuziRound.Offer(0, List.of(new PaohuziRound.Choice("摸牌", List.of()))));
+        g.turnSeat = 0;
+        List<Runnable> tasks = new ArrayList<>();
+        when(scheduler.schedule(any(Runnable.class), any(Instant.class))).thenAnswer(call -> {
+            tasks.add(call.getArgument(0));
+            return mock(ScheduledFuture.class);
+        });
+        room.onRecovered();
+        room.onUserOnline(2);
+        room.onUserOnline(1);
+        assertThat(p.view(0).choices()).isEmpty();
+        room.handlePaohuzi(1, g.gameId, 0, 0, 1);
+        assertThat(p.step).isZero();
+        tasks.getLast().run();
+        assertThat(p.pile).containsExactly(10, 11);
+        assertThat(p.view(1).source()).isZero();
+        assertThat(p.view(1).drawn()).isTrue();
+        assertThat(p.view(1).autoDraw()).isFalse();
+        var choices = p.view(1).choices();
+        assertThat(choices).extracting(PaohuziRound.Choice::action).contains("吃", "碰", "过");
+        room.handlePaohuzi(2, g.gameId, 1, choices.size() - 1, 2);
+        assertThat(p.discards.get(0)).containsExactly(4);
+        assertThat(p.discards.get(1)).isEmpty();
+        assertThat(p.view(1).autoDraw()).isTrue();
+        tasks.getLast().run();
+        assertThat(p.view(1).source()).isOne();
+        assertThat(p.pile).containsExactly(11);
     }
 
     @Test
@@ -217,8 +260,190 @@ class RoomActorTest {
         room.addSeat(2, "B", false, null);
         room.handleLeave(1, 1);
         assertThat(room.getOwnerUserId()).isEqualTo(2);
-        room.addOrReplaceRobotSeat(3, "C");
+        room.addSeat(3, "C", false, null);
         assertThat(room.getOwnerUserId()).isEqualTo(2);
         assertThat(room.buildSnapshotObject().seats.getFirst().ready).isFalse();
+    }
+
+    private void startFourPlayers(RoomActor actor) {
+        for (int user = 1; user <= 4; user++) {
+            actor.addSeat(user, "P" + user, false, null);
+            if (user > 1) actor.handleReady(user, true, -1);
+        }
+        actor.handleStartGame(1, -1);
+    }
+
+    @Test
+    void multiplayerRequiresFullOnlineAndReadySeats() {
+        room.addSeat(1, "A", false, null);
+        room.handleStartGame(1, -1);
+        assertThat(room.joinedCount()).isEqualTo(1);
+        assertThat(room.summary()).containsEntry("totalRounds", 8).doesNotContainKey("fillAi");
+        for (int i = 2; i <= 4; i++) room.addSeat(i, "P" + i, false, null);
+        room.handleStartGame(1, -1);
+        assertThat(room.getStatus()).isEqualTo("WAITING");
+        for (int i = 2; i <= 4; i++) room.handleReady(i, true, -1);
+        room.onUserOffline(3);
+        room.handleStartGame(1, -1);
+        assertThat(room.getStatus()).isEqualTo("WAITING");
+        room.onUserOnline(3);
+        room.handleStartGame(1, -1);
+        assertThat(room.getRoundNo()).isOne();
+    }
+
+    @ParameterizedTest
+    @CsvSource({"sandaha,8,1", "paohuzi,8,5", "sandaha,16,5", "paohuzi,32,10"})
+    void automaticallyPlaysExactlyTheSelectedRounds(String gameType, int rounds, int stake) {
+        var actor = new RoomActor("room", "123456", stake, rounds, sessions, persist,
+                mapper, new AppProperties(), scheduler, null, Runnable::run);
+        actor.gameType = gameType;
+        List<Runnable> tasks = new ArrayList<>();
+        when(scheduler.schedule(any(Runnable.class), any(Instant.class))).thenAnswer(call -> {
+            tasks.add(call.getArgument(0));
+            return mock(ScheduledFuture.class);
+        });
+        startFourPlayers(actor);
+        int[] totals = new int[4];
+        int next = -1;
+        for (int i = 1; i <= rounds; i++) {
+            var g = actor.buildSnapshotObject().game;
+            assertThat(g.roundNo).isEqualTo(i);
+            assertThat(g.baseStake).isEqualTo(stake);
+            if (i > 1) assertThat(g.firstBidSeat).isEqualTo(next);
+            if (g.paohuzi == null) {
+                actor.handleBid(g.firstBidSeat + 1, 5, -1);
+                actor.handleSurrender(g.dealerSeat + 1, -1);
+            } else {
+                for (int step = 0; g.phase != GamePhase.FINISHED && step < 300; step++) {
+                    if (g.paohuzi.awaitingDraw()) tasks.getLast().run();
+                    else actor.handlePaohuzi(g.turnSeat + 1, g.gameId, g.paohuzi.step, g.paohuzi.autoChoice(g), -1);
+                }
+            }
+            assertThat(g.phase).isEqualTo(GamePhase.FINISHED);
+            next = g.settlement.nextFirstBidSeat;
+            var snapshot = actor.buildSnapshotObject();
+            assertThat(snapshot.totalRounds).isEqualTo(rounds);
+            for (int s = 0; s < 4; s++) {
+                totals[s] += g.settlement.perSeatDelta[s];
+                assertThat(snapshot.seats.get(s).score).isEqualTo(totals[s]);
+            }
+            actor.handleStartGame(1, -1);
+            assertThat(actor.getRoundNo()).isEqualTo(i);
+            if (i < rounds) {
+                assertThat(actor.getStatus()).isEqualTo("SETTLING");
+                assertThat(snapshot.deadline - snapshot.savedAt).isBetween(7000L, 8000L);
+                actor.handleNextRound(1, g.gameId, -1);
+                assertThat(actor.buildSnapshotObject().deadline).isEqualTo(snapshot.deadline);
+                tasks.getLast().run();
+            } else {
+                actor.handleNextRound(1, g.gameId, -1);
+                assertThat(actor.getStatus()).isEqualTo("FINISHED");
+                assertThat(snapshot.deadline).isZero();
+                actor.handleLeave(1, -1);
+                assertThat(actor.getStatus()).isEqualTo("FINISHED");
+                assertThat(actor.joinedCount()).isEqualTo(4);
+            }
+        }
+        verify(persist, times(rounds)).addSettle(any(), any(), any());
+    }
+
+    @Test
+    void nextRoundNeedsEveryOnlineHumanAndResetsAfterDealing() {
+        List<Runnable> tasks = new ArrayList<>();
+        when(scheduler.schedule(any(Runnable.class), any(Instant.class))).thenAnswer(call -> {
+            tasks.add(call.getArgument(0));
+            return mock(ScheduledFuture.class);
+        });
+        startFourPlayers(room);
+        var first = room.buildSnapshotObject().game;
+        room.handleBid(first.firstBidSeat + 1, 5, -1);
+        room.handleSurrender(first.dealerSeat + 1, -1);
+        var originalTimer = tasks.getLast();
+        for (long user : List.of(2L, 2L, 3L, 4L)) room.handleNextRound(user, first.gameId, -1);
+        assertThat(room.getRoundNo()).isOne();
+        assertThat(room.buildSnapshotObject().seats).extracting(s -> s.ready).containsExactly(false, true, true, true);
+        room.handleNextRound(1, first.gameId, -1);
+        assertThat(room.getRoundNo()).isEqualTo(2);
+        var second = room.buildSnapshotObject().game;
+        assertThat(second.firstBidSeat).isEqualTo(first.settlement.nextFirstBidSeat);
+        room.handleBid(second.firstBidSeat + 1, 5, -1);
+        room.handleSurrender(second.dealerSeat + 1, -1);
+        originalTimer.run();
+        room.handleNextRound(1, first.gameId, -1);
+        assertThat(room.getStatus()).isEqualTo("SETTLING");
+        assertThat(room.buildSnapshotObject().seats).allMatch(s -> !s.ready);
+        room.onUserOffline(4);
+        room.handleNextRound(1, second.gameId, -1);
+        room.handleNextRound(2, second.gameId, -1);
+        assertThat(room.getRoundNo()).isEqualTo(2);
+        room.onUserOffline(3);
+        assertThat(room.getRoundNo()).isEqualTo(3);
+        verify(persist, times(2)).addSettle(any(), any(), any());
+    }
+
+    @Test
+    void practiceNeedsOnlyOneClick() {
+        room.addSeat(1, "A", false, null);
+        for (int i = 1; i <= 3; i++) room.addSeat(0, "AI" + i, true, null);
+        room.handleStartGame(1, -1);
+        var game = room.buildSnapshotObject().game;
+        game.bid(game.firstBidSeat, 5);
+        game.surrender(game.dealerSeat);
+        room.onRecovered();
+        room.onUserOnline(1);
+        room.handleNextRound(1, game.gameId, -1);
+        assertThat(room.getRoundNo()).isEqualTo(2);
+        assertThat(room.getStatus()).isEqualTo("PLAYING");
+    }
+
+    @Test
+    void offlineTrusteeContinuesIntoNextRoundUntilPlayerReturns() {
+        List<Runnable> tasks = new ArrayList<>();
+        when(scheduler.schedule(any(Runnable.class), any(Instant.class))).thenAnswer(call -> {
+            tasks.add(call.getArgument(0));
+            return mock(ScheduledFuture.class);
+        });
+        startFourPlayers(room);
+        var g = room.buildSnapshotObject().game;
+        room.handleBid(g.firstBidSeat + 1, 5, -1);
+        int absent = (g.dealerSeat + 1) % 4;
+        room.onUserOffline(absent + 1);
+        tasks.getLast().run();
+        assertThat(g.trustee[absent]).isOne();
+        room.handleSurrender(g.dealerSeat + 1, -1);
+        tasks.getLast().run();
+        var next = room.buildSnapshotObject().game;
+        assertThat(next.roundNo).isEqualTo(2);
+        assertThat(next.trustee[absent]).isOne();
+        room.onUserOnline(absent + 1);
+        assertThat(next.trustee[absent]).isZero();
+    }
+
+    @Test
+    void recoveryBetweenRoundsKeepsScoresAndSchedulesOnceOnReturn() throws Exception {
+        startFourPlayers(room);
+        var game = room.buildSnapshotObject().game;
+        room.handleBid(game.firstBidSeat + 1, 5, -1);
+        room.handleSurrender(game.dealerSeat + 1, -1);
+        var saved = mapper.readValue(mapper.writeValueAsBytes(room.buildSnapshotObject()), RoomSnapshot.class);
+        var restored = new RoomActor(saved.roomId, saved.roomCode, saved.baseStake, saved.totalRounds,
+                sessions, persist, mapper, new AppProperties(), scheduler, null, Runnable::run);
+        restored.restore(saved);
+        List<Runnable> tasks = new ArrayList<>();
+        when(scheduler.schedule(any(Runnable.class), any(Instant.class))).thenAnswer(call -> {
+            tasks.add(call.getArgument(0));
+            return mock(ScheduledFuture.class);
+        });
+        restored.onRecovered();
+        restored.onUserOnline(1);
+        restored.onUserOnline(2);
+        assertThat(snapshots.get(2L)).containsEntry("status", "SETTLING")
+                .containsEntry("totalRounds", 8).containsEntry("deadline", saved.deadline);
+        assertThat(tasks).hasSize(2); // 无人回桌清理、开下一局
+        tasks.getLast().run();
+        assertThat(restored.getRoundNo()).isEqualTo(2);
+        assertThat(restored.buildSnapshotObject().seats).extracting(s -> s.score)
+                .containsExactlyElementsOf(saved.seats.stream().map(s -> s.score).toList());
+        verify(persist, times(1)).addSettle(any(), any(), any());
     }
 }
