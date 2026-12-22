@@ -87,6 +87,32 @@ try {
     assert.equal(await p.evaluate(() => sent.at(-1).cmd), 1103)
 
     await load('follow')
+    const played = await p.locator('.sr-board').textContent()
+    assert.match(played, /铁牛 钓主·对子/)
+    assert.equal(played.match(/钓主/g).length, 1)
+    assert.equal(played.match(/对子/g).length, 3)
+    if (!mobile) {
+      // 连续收到三手牌，验证四段真实录音都能解码并播完。
+      await p.evaluate(async () => {
+        const { Sfx } = await import('/src/game/audio.ts')
+        const ctx = new AudioContext()
+        await ctx.resume()
+        const sound = new Sfx(ctx)
+        const source = ctx.createBufferSource.bind(ctx)
+        window.ended = 0
+        ctx.createBufferSource = () => {
+          const node = source()
+          node.addEventListener('ended', () => {
+            if (++window.ended === 4) void ctx.close()
+          })
+          return node
+        }
+        sound.speakSequence(['pat_diaozhu', 'pat_tractor'], true)
+        sound.speak('p_5')
+        sound.speak('pat_discard')
+      })
+      await p.waitForFunction(() => window.ended === 4)
+    }
     const allowed = await cards.evaluateAll((list) => list.findIndex((c) => !c.disabled))
     const pt = await point(allowed, true)
     if (mobile) await p.touchscreen.tap(pt.x, pt.y)
@@ -115,6 +141,27 @@ try {
     await p.getByText('请操作').waitFor()
     assert.ok(await p.getByRole('button', { name: '已喊大' }).isDisabled())
     assert.equal(await p.evaluate(() => sent.length), 1)
+
+    await load('slough')
+    await p.getByText('可溜可毙').waitFor()
+    assert.equal(await p.locator('.hand-keys button:enabled').count(), 15)
+    const selected = () => p.locator('.hand-keys [aria-pressed="true"]').evaluateAll(list =>
+      list.map(button => button.getAttribute('aria-label')))
+    await p.getByRole('button', { name: '选主牌' }).click()
+    assert.deepEqual(await selected(), ['♥8', '♥8'])
+    await p.getByRole('button', { name: '选副牌' }).click()
+    assert.deepEqual(await selected(), ['♣8', '♣6'])
+    await p.getByRole('button', { name: '清空' }).click()
+    for (const face of ['♣5', '♦9']) {
+      const i = await cards.evaluateAll((list, text) => list.findIndex(c => c.getAttribute('aria-label') === text), face)
+      const pos = await point(i, true)
+      if (mobile) await p.touchscreen.tap(pos.x, pos.y)
+      else await p.mouse.click(pos.x, pos.y)
+    }
+    assert.deepEqual(await selected(), ['♣5', '♦9'])
+    assert.deepEqual(await p.evaluate(() => sent), [])
+    await p.getByRole('button', { name: '出牌 2/2' }).click()
+    assert.deepEqual(await p.evaluate(() => sent), [{ cmd: 1104, data: { cardIds: [44, 72] } }])
 
     await load('paohuzi')
     const before = await p.evaluate(() => sessionStorage.sd_phz_hand)

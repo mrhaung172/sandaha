@@ -50,6 +50,46 @@ test('首门不足时必须跟完，断门可以自由垫牌', () => {
   assert.deepEqual(playOptions(hearts, [22, 24], 'HEART', 1, 2, [], null).allowed, [22, 24])
 })
 
+test('黑桃断门，手里有主牌对子也能溜两张任意副牌', () => {
+  // 红桃 88、梅花 56、方片 9、黑桃 7（常主，并不属于黑桃副牌）。
+  const hand = [26, 27, 44, 46, 72, 20]
+  for (const hint of [null, hand, [26, 27]]) {
+    const follow = selected => playOptions(hand, selected, 'HEART', 1, 2, [], hint)
+    assert.deepEqual(new Set(follow([]).allowed), new Set(hand))
+    assert.deepEqual(follow([]).mandatory, [])
+    assert.deepEqual(follow([]).choices, { side: [46, 72], trump: [26, 27] })
+    assert.ok(follow([44]).allowed.includes(72))
+    assert.equal(follow([44, 72]).canSubmit, true)
+    assert.equal(follow([44, 46]).canSubmit, true)
+    assert.equal(follow([26, 27]).canSubmit, true)
+    assert.equal(follow([44]).canSubmit, false)
+    assert.deepEqual(follow([]).suggested, [46, 72])
+  }
+})
+
+test('断门时单张和拖拉机都能溜，只有能按结构毙牌时才给选主牌按钮', () => {
+  const hand = [22, 23, 24, 25, 44, 46, 48, 72]
+  const single = playOptions(hand, [], 'HEART', 1, 1, [], null)
+  assert.deepEqual(single.choices, { side: [46], trump: [24] })
+  const tractor = playOptions(hand, [], 'HEART', 1, 4, [2], null)
+  assert.deepEqual(tractor.choices, { side: [46, 48, 72, 44], trump: [22, 23, 24, 25] })
+  const split = playOptions([22, 23, 26, 27, 44, 46, 48, 72], [], 'HEART', 1, 4, [2], null)
+  assert.equal(split.choices, undefined)
+  assert.deepEqual(split.suggested, [46, 48, 72, 44])
+  assert.equal(playOptions([20, 42, 46, 72], [], 'NONE', 1, 2, [], null).choices, undefined)
+})
+
+test('有首门牌必须跟完，不能跳过首门或在钓主时溜副牌', () => {
+  const hand = [2, 22, 23, 46, 72]
+  const follow = selected => playOptions(hand, selected, 'HEART', 1, 2, [], null)
+  assert.deepEqual(follow([]).mandatory, [2])
+  assert.equal(follow([]).choices, undefined)
+  assert.equal(follow([2, 72]).canSubmit, true)
+  assert.equal(follow([46, 72]).canSubmit, false)
+  assert.equal(playOptions(hand, [46, 72], 'HEART', 0, 2, [], null).canSubmit, false)
+  assert.equal(playOptions(hand, [22, 23], 'HEART', 0, 2, [], null).canSubmit, true)
+})
+
 test('无主时不同花色的 7 不能成对，同级两对也不能拼成连对', () => {
   const trumps = [20, 21, 42, 43, 18, 19] // ♠77 ♥77 ♠22
   const follow = selected => playOptions(trumps, selected, 'NONE', 0, 4, [2], trumps)

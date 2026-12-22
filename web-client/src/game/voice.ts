@@ -1,66 +1,46 @@
-import { CARD_BY_ID, rankLabel, type CardMeta } from '../data/cards'
-import { sfx, type CardPatternInfo } from './audio'
+import { CARD_BY_ID, cardGroup } from '../data/cards.ts'
+import { sfx, type CardPlayInfo } from './audio.ts'
 
-const TRUMP_RANKS = new Set([15, 17, 20, 21])
+export type TrickPlay = Pick<CardPlayInfo, 'seat' | 'cardIds' | 'kind' | 'pattern'>
 
-function cardMetaList(cardIds: number[]): CardMeta[] {
-  return (cardIds || [])
-    .map((id) => CARD_BY_ID[id])
-    .filter((c): c is CardMeta => !!c)
+/** 同一份出牌信息用于桌面、读屏和语音。重连时只恢复文字。 */
+export function cardAnnouncement({ cardIds, kind, pattern }: TrickPlay, trump: string | null, isLead: boolean) {
+  const labels: string[] = []
+  const clips: string[] = []
+  const first = CARD_BY_ID[cardIds[0]]
+  const n = cardIds.length
+  if (!first) return { label: '', clips }
+  const joker = first.suit === 'JOKER' ? (first.rank === 21 ? 'joker_big' : 'joker_small') : ''
+
+  function add(label: string, clip: string) {
+    labels.push(label)
+    clips.push(clip)
+  }
+
+  if (isLead && (pattern?.group ?? cardGroup(first.id, trump)) === 0) add('钓主', 'pat_diaozhu')
+  if (kind === 1) add('毙牌', 'pat_kill')
+  if (kind === 2 || kind === 3) add('垫牌', 'pat_discard')
+
+  // 只有首出可以甩牌。跟牌时的散牌组合也可能被解析成 isThrow。
+  if (isLead && pattern?.isThrow) {
+    add('甩牌', 'pat_throw')
+  } else if (n >= 4 && !pattern?.isThrow && (pattern?.tractorPairs ?? 0) * 2 === n) {
+    add('拖拉机', 'pat_tractor')
+  } else if (n === 2 && (first.id ^ 1) === cardIds[1]) {
+    add('对子', 'p_' + (joker || first.label))
+  } else if (n === 1 && !kind) {
+    clips.push('s_' + (joker || `${first.suit.toLowerCase()}_${first.label}`))
+  } else if (!labels.length) {
+    add('组合牌', 'pat_combo')
+  }
+
+  return { label: labels.join('·'), clips }
 }
 
-function singleKey(c: CardMeta): string {
-  if (c.suit === 'JOKER') return `s_joker_${c.rank === 21 ? 'big' : 'small'}`
-  return `s_${c.suit.toLowerCase()}_${rankLabel(c.rank)}`
-}
-
-function pairKey(c: CardMeta): string {
-  if (c.suit === 'JOKER') return `p_joker_${c.rank === 21 ? 'big' : 'small'}`
-  return `p_${rankLabel(c.rank)}`
-}
-
-function isTrumpCard(c: CardMeta, trump?: string | null): boolean {
-  if (TRUMP_RANKS.has(c.rank)) return true
-  return !!trump && trump !== 'NONE' && c.suit === trump
-}
-
-/** 与出牌音效同一套牌型口径，返回对应的语音片段 key（public/audio/voice/{key}.mp3） */
-export function cardVoiceKey(cardIds: number[], kind?: number, pattern?: CardPatternInfo | null): string | null {
-  const cards = cardMetaList(cardIds)
-  const n = cards.length
-  if (!n) return null
-  const pat = pattern || {}
-  if (kind === 1) return 'pat_kill'
-  if (kind === 2 || kind === 3) return 'pat_discard'
-  if (pat.isThrow && n >= 2) return 'pat_throw'
-  const tractorPairs = pat.tractorPairs ?? 0
-  const pairs = pat.pairs ?? 0
-  if (tractorPairs >= 2 && n >= 4) return 'pat_tractor'
-  const isPair = n === 2 && (pairs === 1 || (cards[0].suit === cards[1].suit && cards[0].rank === cards[1].rank))
-  if (isPair) return pairKey(cards[0])
-  if (n === 1) return singleKey(cards[0])
-  return 'pat_combo'
-}
-
-export interface CardAnnounceInfo {
-  cardIds: number[]
-  kind?: number
-  pattern?: CardPatternInfo | null
-  trump?: string | null
-  isLead?: boolean
-}
-
-export function announceCardPlay(info: CardAnnounceInfo) {
-  const key = cardVoiceKey(info.cardIds, info.kind, info.pattern)
-  if (!key) return
-  const cards = cardMetaList(info.cardIds)
-  const pat = info.pattern
-  const isTrumpLead =
-    !!info.isLead &&
-    cards.length > 0 &&
-    (pat && typeof pat.group === 'number' ? pat.group === 0 : cards.every((c) => isTrumpCard(c, info.trump)))
-  if (isTrumpLead) sfx.speakSequence([key, 'pat_diaozhu'], 260)
-  else sfx.speak(key)
+export function restoreTablePlays(plays: TrickPlay[], trump: string | null) {
+  return plays.map((play, index) => ({
+    seat: play.seat, cardIds: play.cardIds, label: cardAnnouncement(play, trump, index === 0).label
+  }))
 }
 
 export function announceBid(score: number) {

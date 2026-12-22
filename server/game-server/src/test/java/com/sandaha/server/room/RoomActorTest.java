@@ -3,6 +3,7 @@ package com.sandaha.server.room;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.sandaha.common.GameEngine;
 import com.sandaha.common.GamePhase;
+import com.sandaha.common.MoveValidator;
 import com.sandaha.common.paohuzi.PaohuziRound;
 import com.sandaha.server.config.AppConfig;
 import com.sandaha.server.config.AppProperties;
@@ -31,11 +32,13 @@ class RoomActorTest {
     private final PersistQueue persist = mock(PersistQueue.class);
     private final JdbcTemplate jdbc = mock(JdbcTemplate.class);
     private final Map<Long, Map<String, Object>> snapshots = new HashMap<>();
+    private final Map<Long, Map<String, Object>> legalHints = new HashMap<>();
     private final List<Long> callRecipients = new ArrayList<>();
     private final SessionRegistry sessions = new SessionRegistry(mapper, new AppProperties()) {
         @Override
         public void send(long userId, int cmd, String roomId, Map<String, Object> data) {
             if (cmd == Protocol.GAME_SNAPSHOT) snapshots.put(userId, data);
+            if (cmd == Protocol.LEGAL_HINT) legalHints.put(userId, data);
             if (cmd == Protocol.BIG_CALLED) callRecipients.add(userId);
         }
     };
@@ -77,6 +80,38 @@ class RoomActorTest {
         verifyNoInteractions(scheduler);
         room.handleTrustee(user, true, 4);
         verify(scheduler).schedule(any(Runnable.class), any(Instant.class));
+    }
+
+    @Test
+    void voidDefenderCanKeepTrumpPairAndSloughTwoSideCards() {
+        startFourPlayers(room);
+        GameEngine g = room.buildSnapshotObject().game;
+        g.bid(g.firstBidSeat, 5);
+        g.declareTrump(g.dealerSeat, "HEART");
+        g.bury(g.dealerSeat, List.copyOf(g.bottom));
+        g.turnSeat = g.leaderSeat = g.dealerSeat = 0;
+        // 黑桃 55 首出。第二家有红桃 88，第三家有红桃 99，均已断黑桃。
+        g.hands.set(0, new ArrayList<>(List.of(0, 1, 2, 3)));
+        g.hands.set(1, new ArrayList<>(List.of(26, 27, 44, 68)));
+        g.hands.set(2, new ArrayList<>(List.of(28, 29, 46, 47)));
+        g.hands.set(3, new ArrayList<>(List.of(4, 5, 30, 31)));
+        room.handlePlay(1, List.of(0, 1), 1);
+        room.handleGetSnapshot(2, 2);
+        for (var hint : List.of(legalHints.get(2L), snapshots.get(2L))) {
+            assertThat(hint.get("leadGroup")).isEqualTo(1);
+            assertThat(hint.get("selectable")).isEqualTo(g.hands.get(1));
+            assertThat(hint.get("mandatory")).isEqualTo(List.of());
+        }
+        room.handlePlay(2, List.of(44, 68), 3);
+        assertThat(g.hands.get(1)).containsExactly(26, 27);
+        assertThat(g.currentTrick.get(1).kind).isEqualTo(MoveValidator.KIND_MIXED);
+        room.handlePlay(3, List.of(28, 29), 4);
+        assertThat(g.currentTrick.get(2).kind).isEqualTo(MoveValidator.KIND_KILL);
+        room.handlePlay(4, List.of(30, 31), 5); // 有黑桃对，不能绕过它用主牌。
+        assertThat(g.turnSeat).isEqualTo(3);
+        room.handlePlay(4, List.of(4, 5), 6);
+        assertThat(g.lastTrick.winnerSeat).isEqualTo(2);
+        assertThat(g.lastTrick.points).isEqualTo(15);
     }
 
     @Test

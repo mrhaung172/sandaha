@@ -131,7 +131,7 @@ export const Board = observer(function Board({ session: s }: { session: Session 
         {store.game.bigCalls.map(seat => store.seatName(seat) + '喊大').join('，')}
         {p && p.face >= 0 && store.seatName(p.source) + (p.drawn ? '摸' : '出') + faceText(p.face)}
         {store.game.tablePlays
-          .map((t) => store.seatName(t.seat) + t.cardIds.map(cardText).join(' '))
+          .map((t) => [store.seatName(t.seat), t.label, ...t.cardIds.map(cardText)].filter(Boolean).join(' '))
           .join('，')}
       </div>
     </>

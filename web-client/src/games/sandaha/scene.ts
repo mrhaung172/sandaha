@@ -25,22 +25,24 @@ export function drawSandaha({ art, width: w, height: h, side, seats, compact, an
       )
     }
   }
-  const plays = new Map<number, number[]>()
-  for (const p of g.tablePlays) plays.set(p.seat, [...(plays.get(p.seat) ?? []), ...p.cardIds])
-  for (const [i, cards] of plays) {
+  if (!g.tablePlays.length) return
+  const top = seats.find((_, k) => side(k) === 'top')!
+  const pad = top.y + top.h + 4
+  const size = compact ? 12 : 15
+  const offset = Math.ceil(size * 0.85) + 4
+  // 横屏高度不足时，把对家的牌型放到头像旁，留出中间一行给自己的牌型。
+  const short = h - pad < 230
+  const maxHeight = (h - pad - 9 - offset * (short ? 2 : 4)) / 2
+  // 四家张数相同。左右各留一列，上下共用中间列，长连对只收紧牌间距。
+  const available = (w - 2 * (top.w + 20) - 16) / 3
+  const count = g.tablePlays[0].cardIds.length
+  const cw = Math.max(21, Math.min(86, w * 0.069, maxHeight / 1.38, available / (1 + 0.65 * Math.min(6, count - 1))))
+  const ch = cw * 1.38
+  const step = count > 1 ? Math.min(cw * 0.77, (available - cw) / (count - 1)) : 0
+  const len = cw + (count - 1) * step
+  for (const { seat: i, cardIds: cards, label } of g.tablePlays) {
     const edge = side(i),
       b = seats[i]
-    const top = seats.find((_, k) => side(k) === 'top')
-    const pad = top ? top.y + top.h + 4 : 0
-    const horizontal = edge === 'left' || edge === 'right'
-    const available = horizontal ? w * 0.45 - b.w - 20 : w * 0.44
-    const cw = Math.max(
-      21,
-      Math.min(86, w * 0.069, (h - pad - 9) / 2.78, available / (Math.min(6, cards.length) * 0.78 + 0.22))
-    )
-    const ch = cw * 1.38
-    const step = Math.min(cw * 0.77, (available - cw) / Math.max(1, cards.length - 1))
-    const len = cw + (cards.length - 1) * step
     const x = edge === 'left' ? b.x + b.w + 10 : edge === 'right' ? b.x - 10 - len : (w - len) / 2
     const y = edge === 'top' ? pad : edge === 'bottom' ? h - ch - 3 : (h - ch) / 2
     for (const [j, id] of cards.entries()) {
@@ -48,6 +50,15 @@ export function drawSandaha({ art, width: w, height: h, side, seats, compact, an
       const sprite = art.poker(id, target, g.awaitingNewTrick && g.trickWinnerSeat === i)
       if (store.ui.lastPlayed?.seat === i)
         animate(sprite, { x: b.x + b.w / 2, y: b.y + b.h / 2, w: cw * 0.65, h: ch * 0.65 }, target)
+    }
+    if (label) {
+      const color = i === g.tablePlays[0].seat ? '#ffe18b' : '#a4f3e2'
+      if (edge === 'top' && short) {
+        const gap = g.bigCalls.includes(i) ? 47 : 8
+        art.pill(b.x + b.w + gap + 8 + label.length * size / 2, b.y + b.h / 2, label, color, size)
+      } else {
+        art.pill(x + len / 2, edge === 'bottom' ? y - offset : y + ch + offset, label, color, size)
+      }
     }
     if (g.awaitingNewTrick && g.trickWinnerSeat === i && i !== g.dealerSeat && g.trickWinnerPoints > 0)
       art.pill(x + len / 2, y + ch / 2, '+' + g.trickWinnerPoints + ' 分', '#84f5c4', compact ? 12 : 15)

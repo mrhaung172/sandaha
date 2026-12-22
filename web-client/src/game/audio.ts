@@ -1,4 +1,4 @@
-import { CARD_BY_ID, type CardMeta } from '../data/cards'
+import { CARD_BY_ID, type CardMeta } from '../data/cards.ts'
 
 /** 服务端 CARD_PLAYED 下发的牌型摘要（RoomActor#patternSummary） */
 export interface CardPatternInfo {
@@ -78,10 +78,9 @@ export class Sfx {
   private wetIn: GainNode | null = null
   private noiseBuf: AudioBuffer | null = null
   private voiceCache = new Map<string, Promise<AudioBuffer | null>>()
-  private voicePending: { keys: string[]; gapMs: number }[] = []
-  private voiceBusy = false
-  private voiceTimer: any = null
-  muted = false
+  private voicePending: Promise<(AudioBuffer | null)[]>[] = []
+  private voiceGain: GainNode | null = null
+  private silent = false
 
   constructor(injectedCtx: BaseAudioContext | null = null) {
     if (injectedCtx) {
@@ -489,58 +488,63 @@ export class Sfx {
     if (pointSum > 0) this.playPoints(out, t0 + (beats - 1) * gap + 0.07, cards)
   }
 
-  /** 播放单条人声（报牌 / 报分） */
   speak(key: string) {
-    this.speakSequence([key], 0)
+    this.speakSequence([key])
   }
 
-  /** 按顺序播放多段人声，段间停顿 gapMs；播报排队进行，不打断当前句子 */
-  speakSequence(keys: string[], gapMs: number) {
+  set muted(value: boolean) {
+    this.silent = value
+    if (value) this.stopVoice()
+  }
+
+  get muted() {
+    return this.silent
+  }
+
+  stopVoice() {
+    this.voicePending.length = 0
+    this.voiceGain?.disconnect()
+    this.voiceGain = null
+  }
+
+  /** 同一轮按出牌顺序播报。下一轮开始时只让正在播的句子说完。 */
+  speakSequence(keys: string[], newTrick = false) {
     this.unlock()
     if (this.muted || !this.ctx || !keys.length) return
-    // 待播只保留最新一条，避免语音越积越滞后
-    this.voicePending = [{ keys, gapMs }]
-    if (!this.voiceBusy) void this.pumpVoice()
+    if (newTrick) this.voicePending.length = 0
+    const clips = Promise.all(keys.map(key => this.loadVoice(key)))
+    // 队友喊大要赶在出分前听到。
+    if (keys[0] === 'call_big') this.voicePending.unshift(clips)
+    else this.voicePending.push(clips)
+    void this.pumpVoice()
   }
 
   private async pumpVoice() {
-    if (this.voiceBusy || !this.voicePending.length || !this.ctx || this.muted) return
-    this.voiceBusy = true
-    const cue = this.voicePending.shift()!
-    const bufs: AudioBuffer[] = []
-    for (const k of cue.keys) {
-      const buf = await this.loadVoice(k)
-      if (buf) bufs.push(buf)
-    }
     const ctx = this.ctx
-    if (!bufs.length || !ctx || this.muted) {
-      this.voiceBusy = false
-      if (this.voicePending.length) void this.pumpVoice()
-      return
-    }
+    if (!ctx || this.voiceGain || !this.voicePending.length) return
     const gain = ctx.createGain()
+    this.voiceGain = gain
+    const clips = (await this.voicePending.shift()!).filter((clip): clip is AudioBuffer => clip !== null)
+    if (this.voiceGain !== gain) return
+
+    const finish = () => {
+      if (this.voiceGain !== gain) return
+      gain.disconnect()
+      this.voiceGain = null
+      void this.pumpVoice()
+    }
+    if (!clips.length) return finish()
     gain.gain.value = 0.92
     gain.connect(this.bus || ctx.destination)
     let t = ctx.currentTime + 0.01
-    for (let i = 0; i < bufs.length; i++) {
-      if (i > 0) t += cue.gapMs / 1000
+    for (const [i, clip] of clips.entries()) {
       const src = ctx.createBufferSource()
-      src.buffer = bufs[i]
+      src.buffer = clip
       src.connect(gain)
+      if (i === clips.length - 1) src.onended = finish
       src.start(t)
-      t += bufs[i].duration
+      t += clip.duration + 0.06
     }
-    const waitMs = Math.max(0, (t - ctx.currentTime) * 1000) + 50
-    this.voiceTimer = setTimeout(() => {
-      this.voiceTimer = null
-      try {
-        gain.disconnect()
-      } catch {
-        /* ignore */
-      }
-      this.voiceBusy = false
-      if (this.voicePending.length) void this.pumpVoice()
-    }, waitMs)
   }
 
   private loadVoice(key: string): Promise<AudioBuffer | null> {

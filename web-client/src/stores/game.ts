@@ -5,7 +5,7 @@ import { playOptions } from '../games/sandaha/play'
 import type { PaohuziView } from '../games/paohuzi/types'
 import type { GameId } from '../games/registry'
 import { sfx } from '../game/audio'
-import { announceBid, announceCardPlay } from '../game/voice'
+import { announceBid, cardAnnouncement, restoreTablePlays, type TrickPlay } from '../game/voice'
 
 export type ViewName = 'lobby' | 'room' | 'table'
 
@@ -130,18 +130,20 @@ function createGameStore() {
     bottom: [] as number[],
     /** 庄家自己扣下的 8 张底牌（仅庄家可见，记牌器中展示） */
     myBuried: [] as number[],
-    currentTrick: [] as Array<{ seat: number; cardIds: number[]; kind?: number; pattern?: any }>,
+    currentTrick: [] as TrickPlay[],
     bigCalls: [] as number[],
-    // 2D 牌桌展示用：本轮打出的牌保留一段时间，直到下一轮新牌打出
-    tablePlays: [] as Array<{ seat: number; cardIds: number[]; kind?: number; pattern?: any }>,
+    // 牌和牌型提示一起保留到收牌动画结束或下一轮首出。
+    tablePlays: [] as Array<{ seat: number; cardIds: number[]; label: string }>,
     awaitingNewTrick: false,
     trickWinnerSeat: -1,
     trickWinnerPoints: 0,
-    // 可出牌提示（服务端私有下发）：selectable=null 表示全部可选；mandatory 为必须选中的牌
+    // 首门与张数始终取本轮第一手，后续毙牌和选牌提示不改变跟牌要求。
     selectable: null as number[] | null,
-    mandatory: [] as number[],
-    leadGroup: -1,
-    mustPlayCount: 0,
+    get leadGroup(): number {
+      const lead = this.currentTrick[0]
+      return lead ? cardGroup(lead.cardIds[0], this.trump) : -1
+    },
+    get mustPlayCount(): number { return this.currentTrick[0]?.cardIds.length ?? 0 },
     // 历史出牌记录（记牌器）
     historyTricks: [] as Array<{
       trickNo: number
@@ -545,6 +547,7 @@ function createGameStore() {
   }
 
   function resetGameState() {
+    sfx.stopVoice()
     state.playPending = false
     state.rejectedThrow = []
     game.bigCalls = []
@@ -555,9 +558,6 @@ function createGameStore() {
     game.trickWinnerSeat = -1
     game.trickWinnerPoints = 0
     game.selectable = null
-    game.mandatory = []
-    game.leadGroup = -1
-    game.mustPlayCount = 0
     game.historyTricks = []
     game.phase = ''
     game.gameId = ''
@@ -661,28 +661,6 @@ function createGameStore() {
     sfx.play('click')
     ws.send(1103, { cardIds: [...ui.burySelected] })
   }
-  function applyProvisionalHint() {
-    if (!(game.phase === 'PLAYING' && game.turnSeat === room.yourSeat)) {
-      game.selectable = null
-      game.mandatory = []
-      return
-    }
-    if (game.leadGroup >= 0 && game.mustPlayCount > 0) {
-      const hg = game.hand.filter((id) => cardGroup(id, game.trump) === game.leadGroup)
-      if (hg.length >= game.mustPlayCount) {
-        game.selectable = hg
-        game.mandatory = []
-      } else {
-        game.selectable = [...game.hand]
-        game.mandatory = hg
-      }
-    } else {
-      game.selectable = [...game.hand]
-      game.mandatory = []
-    }
-    ui.selected = game.mandatory.length ? [...game.mandatory] : []
-  }
-
   function toggleCard(id: number) {
     if (state.canBury) {
       const idx = ui.burySelected.indexOf(id)
@@ -698,7 +676,7 @@ function createGameStore() {
       return
     }
     if (state.canPlay && !state.playPending) {
-      if (game.mandatory.includes(id)) {
+      if (state.play.mandatory.includes(id)) {
         toast('该牌为必出牌，不能取消', 'info', 1200)
         return
       }
@@ -714,11 +692,13 @@ function createGameStore() {
     }
   }
   function clearSelection() {
-    if (!state.playPending) ui.selected = [...game.mandatory]
+    if (!state.playPending) ui.selected = [...state.play.mandatory]
   }
-  function hintSelect() {
-    if (!state.canPlay || state.playPending || !state.play.suggested.length) return
-    ui.selected = [...state.play.suggested]
+  function hintSelect(choice?: 'side' | 'trump') {
+    if (!state.canPlay || state.playPending) return
+    const cards = choice ? state.play.choices?.[choice] : state.play.suggested
+    if (!cards?.length) return
+    ui.selected = [...cards]
     sfx.play('click')
   }
   function playSelected() {
@@ -892,10 +872,7 @@ function createGameStore() {
         game.trickNo = 1
         game.firstPlayDone = false
         game.turnSeat = game.dealerSeat
-        game.leadGroup = -1
-        game.mustPlayCount = 0
         game.selectable = null
-        game.mandatory = []
         ui.burySelected = []
         ui.selected = []
         break
@@ -908,13 +885,9 @@ function createGameStore() {
         if (data.trickNo) game.trickNo = data.trickNo
         game.deadline = data.deadline || 0
         if (data.newTrick) game.currentTrick = []
-        game.leadGroup = typeof data.leadGroup === 'number' ? data.leadGroup : -1
-        game.mustPlayCount = typeof data.mustPlayCount === 'number' ? data.mustPlayCount : 0
         game.selectable = null
-        game.mandatory = []
         if (data.seat === room.yourSeat) {
-          ui.selected = []
-          applyProvisionalHint()
+          ui.selected = [...state.play.mandatory]
           sfx.play('turn')
         } else {
           ui.selected = []
@@ -924,14 +897,6 @@ function createGameStore() {
       case 2025: { // LEGAL_HINT（仅当前出牌玩家收到）
         if (typeof data.seat === 'number' && data.seat !== room.yourSeat) break
         game.selectable = Array.isArray(data.selectable) ? data.selectable : null
-        game.mandatory = Array.isArray(data.mandatory) ? data.mandatory : []
-        if (typeof data.leadGroup === 'number') game.leadGroup = data.leadGroup
-        if (typeof data.mustPlayCount === 'number') game.mustPlayCount = data.mustPlayCount
-        if (game.phase === 'PLAYING' && game.turnSeat === room.yourSeat && game.selectable) {
-          const allowed = game.selectable
-          ui.selected = ui.selected.filter((id) => allowed.includes(id) && !game.mandatory.includes(id))
-          for (const m of game.mandatory) if (!ui.selected.includes(m)) ui.selected.push(m)
-        }
         break
       }
       case 2026: { // TURN_DEADLINE（重连/取消托管后重置回合计时）
@@ -951,39 +916,31 @@ function createGameStore() {
           game.trickWinnerSeat = -1
           game.trickWinnerPoints = 0
         }
-        game.currentTrick.push({ seat: data.seat, cardIds: actual, kind: data.kind, pattern: data.pattern })
-        game.tablePlays.push({ seat: data.seat, cardIds: actual, kind: data.kind, pattern: data.pattern })
+        const play: TrickPlay = { seat: data.seat, cardIds: actual, kind: data.kind, pattern: data.pattern }
+        const { label, clips } = cardAnnouncement(play, game.trump, isLead)
+        game.currentTrick.push(play)
+        game.tablePlays.push({ seat: play.seat, cardIds: actual, label })
         if (data.handCounts) game.handCounts = data.handCounts
         if (data.seat === room.yourSeat) {
           game.hand = game.hand.filter((id) => !actual.includes(id))
           ui.selected = []
           game.selectable = null
-          game.mandatory = []
-          game.leadGroup = -1
-          game.mustPlayCount = 0
         }
         ui.lastPlayed = { ...data, seq: ui.playTick + 1 }
         ui.playTick++
-        // 解析器也把跟不出对子、连对时的散牌归到 isThrow，只有首出才播报甩牌。
-        const pattern = !isLead && data.pattern?.isThrow ? null : data.pattern
         sfx.playCards({
-          seat: data.seat,
+          ...play,
           yourSeat: room.yourSeat,
-          cardIds: actual,
-          kind: data.kind,
-          pattern,
+          pattern: !isLead && play.pattern?.isThrow ? null : play.pattern,
           trump: game.trump
         })
-        announceCardPlay({ cardIds: actual, kind: data.kind, pattern, trump: game.trump, isLead })
+        sfx.speakSequence(clips, isLead)
         break
       }
       case 2022: { // TRICK_RESULT
         game.currentTrick = []
         game.bigCalls = []
         game.selectable = null
-        game.mandatory = []
-        game.leadGroup = -1
-        game.mustPlayCount = 0
         ui.selected = []
         game.historyTricks.push({
           trickNo: data.trickNo,
@@ -1169,9 +1126,7 @@ function createGameStore() {
     game.myBuried = state.isDealer && game.phase === 'PLAYING' ? game.bottom : []
     game.currentTrick = data.currentTrick || []
     game.bigCalls = data.bigCalls ?? []
-    game.tablePlays = (data.currentTrick || []).map((t: any) => ({
-      seat: t.seat, cardIds: t.cardIds || [], kind: t.kind, pattern: t.pattern
-    }))
+    game.tablePlays = restoreTablePlays(game.currentTrick, game.trump)
     game.awaitingNewTrick = false
     game.trickWinnerSeat = -1
     game.trickWinnerPoints = 0
@@ -1182,12 +1137,6 @@ function createGameStore() {
       plays: (h.plays || []).map((p: any) => ({ seat: p.seat, cardIds: [...(p.cardIds || [])] }))
     }))
     game.selectable = Array.isArray(data.selectable) ? data.selectable : null
-    game.mandatory = Array.isArray(data.mandatory) ? data.mandatory : []
-    const lead0 = (data.currentTrick || [])[0]
-    game.leadGroup = typeof data.leadGroup === 'number' ? data.leadGroup
-      : (lead0 && lead0.pattern ? lead0.pattern.group : -1)
-    game.mustPlayCount = typeof data.mustPlayCount === 'number' ? data.mustPlayCount
-      : (lead0 ? (lead0.cardIds ? lead0.cardIds.length : 0) : 0)
     trickToken++
     game.trickNo = data.trickNo ?? 0
     game.turnSeat = data.turnSeat ?? -1
@@ -1207,11 +1156,7 @@ function createGameStore() {
     ui.undercutReveal = null
     ui.resultVisible = game.phase === 'FINISHED' && !!game.settlement
     if (!game.paohuzi && game.phase === 'PLAYING' && game.turnSeat === room.yourSeat) {
-      if (game.selectable == null) {
-        applyProvisionalHint()
-      } else if (game.mandatory.length) {
-        ui.selected = [...game.mandatory]
-      }
+      ui.selected = [...state.play.mandatory]
     }
     state.view = 'table'
     localStorage.setItem(LS.room, room.roomId)

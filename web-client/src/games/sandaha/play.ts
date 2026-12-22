@@ -16,13 +16,32 @@ function tractorLengths(pairs: number[], trump: string | null) {
   return lengths.sort((a, b) => b - a)
 }
 
+// 副牌只能首出单张、对子或一段拖拉机。断门时找一组能毙的主牌供玩家选用。
+function trumpCover(trumps: number[], need: number, trump: string | null) {
+  if (need === 1) return trumps.slice(0, 1)
+  const byLevel = new Map(pairsOf(trumps).map(id => [cardLevel(id, trump), id]))
+  for (const start of [...byLevel.keys()].sort((a, b) => a - b)) {
+    const cards: number[] = []
+    for (let level = start; cards.length < need && byLevel.has(level); level++) {
+      const id = byLevel.get(level)!
+      cards.push(id, id + 1)
+    }
+    if (cards.length === need) return cards
+  }
+  return []
+}
+
 export function playOptions(
   hand: number[], selected: number[], trump: string | null,
   leadGroup: number, need: number, leadTractors: number[], selectable: number[] | null
 ) {
   const group = (id: number) => cardGroup(id, trump)
   const cost = (id: number) => (group(id) === 0 ? 1000 : 0) + CARD_BY_ID[id].points * 50 + cardLevel(id, trump)
-  const pool = [...(selectable ?? hand)].sort((a, b) => cost(a) - cost(b) || a - b)
+  const same = hand.filter(id => group(id) === leadGroup)
+  // 首门不足时只锁定现有首门牌，其余位置可从整手牌补，不能被提示缩窄成必须毙牌。
+  const mandatory = same.length < need ? same : []
+  const eligible = !need || same.length < need ? hand : selectable ?? hand
+  const pool = [...eligible].sort((a, b) => cost(a) - cost(b) || a - b)
   if (!need) {
     const door = selected.length ? group(selected[0]) : -1
     const allowed = door < 0 ? pool : pool.filter(id => group(id) === door)
@@ -32,18 +51,24 @@ export function playOptions(
       (pairs.length === 1 || tractorLengths(pairs, trump)[0] === pairs.length))
     const status = !n || simple ? '首出' : door === 0 ? '甩主' : '副牌不可甩'
     return {
-      allowed, status, suggested: pool.slice(0, 1),
+      allowed, status, suggested: pool.slice(0, 1), mandatory,
       canSubmit: n > 0 && (simple || door === 0) && selected.every(id => allowed.includes(id))
     }
   }
 
-  const same = hand.filter(id => group(id) === leadGroup)
   if (same.length < need) {
     const picked = selected.filter(id => group(id) !== leadGroup)
     const fillers = pool.filter(id => group(id) !== leadGroup && !picked.includes(id))
+    let choices: { side: number[]; trump: number[] } | undefined
+    if (leadGroup > 0 && !same.length) {
+      const side = pool.filter(id => group(id) !== 0).slice(0, need)
+      const cover = trumpCover(pool.filter(id => group(id) === 0), need, trump)
+      if (side.length === need && cover.length === need) choices = { side, trump: cover }
+    }
     return {
       allowed: selected.length >= need ? selected : pool, suggested: [...same, ...picked, ...fillers].slice(0, need),
-      status: same.length ? '补牌' : '垫牌',
+      choices, mandatory,
+      status: same.length ? '补牌' : choices ? '可溜可毙' : '垫牌',
       canSubmit: selected.length === need && same.every(id => selected.includes(id))
     }
   }
@@ -103,6 +128,6 @@ export function playOptions(
   if (selected.every(id => cards.includes(id))) visit(0)
   for (const id of selected) allowed.add(id)
   const status = bestMatch > 0 ? '跟拖拉机' : pairCount ? (pairCount === 1 ? '跟一对' : `跟${pairCount}对`) : '跟牌'
-  return { allowed: selected.length >= need ? selected : [...allowed], status, suggested,
+  return { allowed: selected.length >= need ? selected : [...allowed], status, suggested, mandatory,
     canSubmit: selected.length === need && suggested.length === need }
 }

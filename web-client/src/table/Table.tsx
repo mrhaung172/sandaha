@@ -3,6 +3,7 @@ import { observer } from 'mobx-react-lite'
 import { store } from '../stores/game'
 import { gameDef } from '../games/registry'
 import { settings, TABLE_THEMES } from '../game/settings'
+import { sfx } from '../game/audio'
 import { screenState, exitLandscapeFullscreen, lockLandscape } from '../game/fullscreen'
 import { Appearance, Fullscreen, Modal, fmt, copyCode } from '../components/Controls'
 import { Session, name } from './Session'
@@ -170,9 +171,10 @@ const Table = observer(function Table() {
               className="menu-item"
               onClick={() => {
                 settings.sound = !settings.sound
+                if (settings.sound) sfx.unlock()
               }}
             >
-              音效<span className="menu-val">{settings.sound ? '开' : '关'}</span>
+              {s.words ? '音效' : '音效与报牌'}<span className="menu-val">{settings.sound ? '开' : '关'}</span>
             </button>
             <Fullscreen menu close={() => setMenu(false)} />
             <button className="menu-item exit" onClick={() => store.pauseAndExit()}>

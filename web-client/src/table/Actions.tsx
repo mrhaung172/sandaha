@@ -183,7 +183,7 @@ export const Actions = observer(function Actions({ session: s }: { session: Sess
       <>
         <button
           className="btn-ghost"
-          disabled={ui.selected.length <= g.mandatory.length}
+          disabled={ui.selected.length <= store.play.mandatory.length}
           onClick={() => store.clearSelection()}
         >
           清空
@@ -191,9 +191,20 @@ export const Actions = observer(function Actions({ session: s }: { session: Sess
         <button className="btn-gold play-btn" disabled={!store.canSubmit} onClick={() => store.playSelected()}>
           出牌{g.mustPlayCount ? ' ' + ui.selected.length + '/' + g.mustPlayCount : ''}
         </button>
-        <button className="btn-ghost" disabled={store.playPending} onClick={() => store.hintSelect()}>
-          提示
-        </button>
+        {store.play.choices ? (
+          <>
+            <button className="btn-ghost" disabled={store.playPending} onClick={() => store.hintSelect('side')}>
+              选副牌
+            </button>
+            <button className="btn-ghost" disabled={store.playPending} onClick={() => store.hintSelect('trump')}>
+              选主牌
+            </button>
+          </>
+        ) : (
+          <button className="btn-ghost" disabled={store.playPending} onClick={() => store.hintSelect()}>
+            提示
+          </button>
+        )}
       </>
     )
   }

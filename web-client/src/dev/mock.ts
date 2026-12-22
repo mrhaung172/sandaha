@@ -3,10 +3,11 @@
  * 方便在浏览器里逐个检查大厅/房间/牌桌各状态的布局与交互。
  * 仅在 `import.meta.env.DEV` 下生效，生产构建会被 tree-shake。
  *
- * scene: lobby | room | bidding | declare | bury | playing | follow | waiting | result | paohuzi
+ * scene: lobby | room | bidding | declare | bury | playing | follow | slough | waiting | result | paohuzi
  */
 import { ws } from '../api/ws'
 import { sortHand } from '../data/cards'
+import { restoreTablePlays } from '../game/voice'
 import { store } from '../stores/game'
 import { normalizeSettings, settings } from '../game/settings'
 
@@ -214,22 +215,32 @@ export function applyMock(scene: string) {
   if (scene === 'waiting') {
     g.turnSeat = 2
     g.currentTrick = [{ seat: 1, cardIds: [hands[1][0]] }]
-    g.tablePlays = [...g.currentTrick]
+    g.tablePlays = restoreTablePlays(g.currentTrick, g.trump)
+    return
+  }
+  if (scene === 'slough') {
+    // 黑桃 55 首出，已有玩家用红桃 66 毙牌，我断黑桃，可留红桃 88 溜副牌。
+    g.dealerSeat = 1
+    g.turnSeat = 0
+    g.hand = [20, 26, 27, 36, 40, 44, 46, 48, 50, 56, 66, 72, 75, 78, 80]
+    g.handCounts = [15, 13, 13, 13]
+    g.currentTrick = [
+      { seat: 1, cardIds: [0, 1], kind: 0, pattern: { group: 1, pairs: 1 } },
+      { seat: 2, cardIds: [24, 25], kind: 1, pattern: { group: 0, pairs: 1 } },
+      { seat: 3, cardIds: [2, 3], kind: 0, pattern: { group: 1, pairs: 1 } }
+    ]
+    g.tablePlays = restoreTablePlays(g.currentTrick, g.trump)
     return
   }
   if (scene === 'follow') {
     // 右家首出一对，轮到我跟
     g.turnSeat = 0
-    const lead = [hands[3][0], hands[3][1]]
-    g.currentTrick = [
-      { seat: 3, cardIds: lead },
-      { seat: 1, cardIds: [hands[1][0], hands[1][1]] },
-      { seat: 2, cardIds: [hands[2][0], hands[2][1]] }
-    ]
-    g.tablePlays = [...g.currentTrick]
-    g.mustPlayCount = 2
+    g.currentTrick = [86, 40, 90].map((id, i) => ({
+      seat: i + 1, cardIds: [id, id + 1], kind: 0, pattern: { group: 0, pairs: 1 }
+    }))
+    g.tablePlays = restoreTablePlays(g.currentTrick, g.trump)
+    g.handCounts = [15, 13, 13, 13]
     g.selectable = sortHand(g.hand, 'HEART').slice(0, 6)
-    g.leadGroup = 0
     return
   }
   // playing：我首出
