@@ -35,7 +35,6 @@ public final class MoveValidator {
         public List<Integer> cardIds = new ArrayList<>();
         public int kind;
         public Pattern pattern;
-        public boolean downgraded;
     }
 
     public static ValidatedPlay validateLead(List<Integer> cardIds, List<List<Integer>> otherHands,
@@ -44,18 +43,13 @@ public final class MoveValidator {
         if (p.isThrow && onlyTrump && p.group != 0) {
             throw new RuleException(30010, "仅主牌可以甩牌");
         }
+        if (p.isThrow && !isThrowMax(cardIds, ctx, otherHands)) {
+            throw new RuleException(30010, "甩牌不成立，请重新选牌");
+        }
         ValidatedPlay v = new ValidatedPlay();
         v.cardIds = new ArrayList<>(cardIds);
         v.kind = KIND_SAME;
         v.pattern = p;
-        if (p.isThrow) {
-            List<Integer> failed = failedThrowUnit(cardIds, ctx, otherHands);
-            if (!failed.isEmpty()) {
-                v.cardIds = failed;
-                v.downgraded = true;
-                v.pattern = PatternParser.parse(failed, ctx);
-            }
-        }
         return v;
     }
 
@@ -120,12 +114,8 @@ public final class MoveValidator {
         return new LeadInfo(p.group, p.cards, p);
     }
 
-    public static boolean isThrowMax(List<Integer> cardIds, TrumpContext ctx, List<List<Integer>> otherHands) {
-        return failedThrowUnit(cardIds, ctx, otherHands).isEmpty();
-    }
-
-    /** 返回被管住的最小完整单元。先按张数，再按等级，不能把对子或连对拆成单张。 */
-    private static List<Integer> failedThrowUnit(List<Integer> cards, TrumpContext ctx, List<List<Integer>> others) {
+    /** 每个完整单元都必须最大，不能把对子或连对拆成单张比较。 */
+    public static boolean isThrowMax(List<Integer> cards, TrumpContext ctx, List<List<Integer>> others) {
         int group = ctx.group(cards.get(0));
         int maxLevel = ctx.maxLevelOfGroup(group);
         // 记录其他各家能出的同门单张、对子和各长度连对的最高等级，不能跨玩家拼对或连对。
@@ -149,27 +139,24 @@ public final class MoveValidator {
         }
 
         // 同级不同花色的对子只取一对组成最长连对，其余仍为独立对子。
-        List<List<Integer>> units = new ArrayList<>();
-        Map<Integer, List<Integer>> pairs = new HashMap<>();
+        boolean[] pairs = new boolean[maxLevel + 1];
         for (int id : cards) {
             int mate = id ^ 1; // 同花色同点数的另一副牌
+            int level = ctx.levelIdx(id);
             if (!cards.contains(mate)) {
-                units.add(List.of(id));
+                if (maxTop[1] > level) return false;
             } else if (id < mate) {
-                List<Integer> pair = List.of(id, mate);
-                if (pairs.putIfAbsent(ctx.levelIdx(id), pair) != null) units.add(pair);
+                if (pairs[level] && maxTop[2] > level) return false;
+                pairs[level] = true;
             }
         }
         for (int level = 0; level <= maxLevel; level++) {
-            if (!pairs.containsKey(level)) continue;
-            List<Integer> run = new ArrayList<>(pairs.get(level));
-            while (pairs.containsKey(level + 1)) run.addAll(pairs.get(++level));
-            units.add(run);
+            if (!pairs[level]) continue;
+            int start = level;
+            while (level < maxLevel && pairs[level + 1]) level++;
+            if (maxTop[2 * (level - start + 1)] > level) return false;
         }
-        return units.stream()
-                .filter(unit -> maxTop[unit.size()] > ctx.levelIdx(unit.getLast()))
-                .min(Comparator.comparingInt(List<Integer>::size).thenComparingInt(unit -> ctx.levelIdx(unit.getLast())))
-                .orElse(List.of());
+        return true;
     }
 
     // ====================== 可出牌提示 / 着法生成 ======================

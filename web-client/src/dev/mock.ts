@@ -98,7 +98,7 @@ export function applyMock(scene: string) {
   g.gameId = 'g-mock'
   g.handCounts = [21, 21, 21, 21]
   g.hand = hands[0]
-  g.deadline = Date.now() + 14000
+  g.deadline = Date.now() + 1000 * (scene === 'bury' ? room.timers.burySec : room.timers.playSec)
   g.trustee = [0, 0, 0, 0]
 
   if (scene === 'paohuzi' || scene === 'paohuzi-mid' || scene === 'paohuzi-alert') {

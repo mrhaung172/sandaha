@@ -47,6 +47,7 @@ export const Actions = observer(function Actions({ session: s }: { session: Sess
   const seconds = useSeconds(s.actor >= 0 ? g.deadline : 0)
   const mine = s.actor === room.yourSeat
   const trustee = g.trustee[room.yourSeat] === 1
+  const called = g.bigCalls.includes(room.yourSeat)
   const ph = g.paohuzi
   const eats = ph?.choices.flatMap((move, index) => (move.action === '吃' ? [{ ...move, index }] : [])) ?? []
   useEffect(() => {
@@ -177,7 +178,7 @@ export const Actions = observer(function Actions({ session: s }: { session: Sess
       </>
     )
   } else if (store.canPlay) {
-    title = store.play.status
+    title = store.throwRejected ? '甩牌失败，请重选' : store.play.status
     controls = (
       <>
         <button
@@ -201,13 +202,25 @@ export const Actions = observer(function Actions({ session: s }: { session: Sess
       <div className={'action-bar' + (mine ? ' mine' : '')}>
         <div className="ab-status">
           {mine && !trustee && (
-            <span className={'ab-timer num' + (seconds <= 5 ? ' urgent' : '')}>{seconds}s</span>
+            <span className={'ab-timer num' + (seconds === 0 ? ' expired' : seconds <= 5 ? ' urgent' : '')}>
+              {seconds ? seconds + 's' : '请操作'}
+            </span>
           )}
-          {title && <span className="ab-text">{title}</span>}
+          {title && <span className="ab-text" role="status">{title}</span>}
         </div>
-        {controls && (
+        {(controls || store.canCallBig) && (
           <div className="ab-buttons">
             {controls}
+            {store.canCallBig && (
+              <button
+                className="btn-ghost is-on call-big"
+                disabled={called || store.wsStatus !== 'open'}
+                title="向闲家队友示意我能大"
+                onClick={() => store.callBig()}
+              >
+                {called ? '已喊大' : '喊大'}
+              </button>
+            )}
             {!ph && mine && store.canSurrender && (
               <button className="btn-text danger" onClick={() => setSurrender(true)}>
                 投降

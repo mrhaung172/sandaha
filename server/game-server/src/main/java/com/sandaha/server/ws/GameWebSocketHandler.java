@@ -253,6 +253,8 @@ public class GameWebSocketHandler extends TextWebSocketHandler {
                 RoomActor room = requireRoom(us, data);
                 room.handlePlay(uid, toIntList(data.get("cardIds")), seq);
             }
+            case Protocol.CALL_BIG -> requireRoom(us, data).handleCallBig(uid,
+                    str(data, "gameId", ""), intVal(data, "trickNo", -1), seq);
             case Protocol.PAOHUZI_ACTION -> requireRoom(us, data).handlePaohuzi(uid,
                     str(data, "gameId", ""), intVal(data, "step", -1), intVal(data, "choice", -1), seq);
             case Protocol.SURRENDER -> {
@@ -317,17 +319,11 @@ public class GameWebSocketHandler extends TextWebSocketHandler {
     }
 
     private static List<Integer> toIntList(Object o) {
-        List<Integer> list = new ArrayList<>();
-        if (o instanceof List<?> raw) {
-            for (Object x : raw) {
-                if (x instanceof Number n) list.add(n.intValue());
-                else if (x != null) {
-                    try {
-                        list.add(Integer.parseInt(String.valueOf(x)));
-                    } catch (Exception ignored) {
-                    }
-                }
-            }
+        if (!(o instanceof List<?> raw)) throw new RuleException(30006, "请选择有效手牌");
+        List<Integer> list = new ArrayList<>(raw.size());
+        for (Object x : raw) {
+            if (!(x instanceof Integer id)) throw new RuleException(30006, "请选择有效手牌");
+            list.add(id);
         }
         return list;
     }

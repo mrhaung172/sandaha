@@ -31,10 +31,10 @@ app:
     max-active-rooms: 2000
     max-online-sessions: 10000
     timers:
-      bid-sec: 20
-      declare-sec: 30
-      bury-sec: 30
-      play-sec: 25
+      bid-sec: 60
+      declare-sec: 60
+      bury-sec: 90
+      play-sec: 60
     persist:
       flush-ms: 50
       batch-size: 100

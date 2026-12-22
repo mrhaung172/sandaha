@@ -27,10 +27,10 @@ public class AppProperties {
     }
 
     public static class Timers {
-        private int bidSec = 20;
-        private int declareSec = 30;
-        private int burySec = 30;
-        private int playSec = 25;
+        private int bidSec = 60;
+        private int declareSec = 60;
+        private int burySec = 90;
+        private int playSec = 60;
         public int getBidSec() { return bidSec; }
         public void setBidSec(int bidSec) { this.bidSec = bidSec; }
         public int getDeclareSec() { return declareSec; }

@@ -44,8 +44,10 @@ test('首门不足时必须跟完，断门可以自由垫牌', () => {
   const follow = selected => playOptions([0, ...hearts], selected, 'HEART', 1, 2, [], null)
   assert.equal(follow([22, 23]).canSubmit, false)
   assert.equal(follow([0, 22]).canSubmit, true)
+  assert.deepEqual(follow([0, 22]).allowed, [0, 22])
   assert.ok(follow([0]).suggested.includes(0))
   assert.equal(playOptions(hearts, [22, 24], 'HEART', 1, 2, [], null).canSubmit, true)
+  assert.deepEqual(playOptions(hearts, [22, 24], 'HEART', 1, 2, [], null).allowed, [22, 24])
 })
 
 test('无主时不同花色的 7 不能成对，同级两对也不能拼成连对', () => {

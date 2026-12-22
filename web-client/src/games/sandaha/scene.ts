@@ -3,6 +3,12 @@ import type { Stage } from '../../table/scene'
 
 export function drawSandaha({ art, width: w, height: h, side, seats, compact, animate }: Stage) {
   const { game: g } = store
+  for (const seat of g.bigCalls) {
+    const b = seats[seat]
+    const top = side(seat) === 'top'
+    art.pill(top ? b.x + b.w + 23 : b.x + b.w / 2, top ? b.y + b.h / 2 : b.y - 17,
+      '大', '#ffe782', compact ? 14 : 17)
+  }
   if (g.phase === 'BIDDING' || g.phase === 'DECLARE_TRUMP') {
     for (const [i, score] of g.bidActions.entries()) {
       if (score < 0) continue

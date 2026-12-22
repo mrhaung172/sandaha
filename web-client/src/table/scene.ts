@@ -120,10 +120,13 @@ export function mountScene(app: Application, session: Session) {
     const left = game.deadline - Date.now() - ws.serverOffset
     const angle = Math.PI * 2 * Math.min(1, Math.max(0, left / (session.seconds * 1000)))
     const r = active.h / 2
-    if (angle > 0)
-      ring
-        .arc(active.x + r, active.y + r, r - 3, -Math.PI / 2, angle - Math.PI / 2)
-        .stroke({ width: 2.5, color: left < 5000 ? 0xff685e : 0xffdd72 })
+    if (angle === 0) {
+      active = undefined
+      return
+    }
+    ring
+      .arc(active.x + r, active.y + r, r - 3, -Math.PI / 2, angle - Math.PI / 2)
+      .stroke({ width: 2.5, color: left < 5000 ? 0xff685e : 0xffdd72 })
   }
   const draw = () => {
     const { width: w, height: h, hand, field, actor, drag } = session

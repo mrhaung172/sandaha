@@ -7,7 +7,6 @@ public class PlayOutcome {
     public List<Integer> actualCards = new ArrayList<>();
     public Pattern pattern;
     public int kind;
-    public boolean downgraded;
     public boolean trickCompleted;
     public boolean gameFinished;
     public TrickHistory completedTrick;

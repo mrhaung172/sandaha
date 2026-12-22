@@ -42,7 +42,7 @@ export function playOptions(
     const picked = selected.filter(id => group(id) !== leadGroup)
     const fillers = pool.filter(id => group(id) !== leadGroup && !picked.includes(id))
     return {
-      allowed: pool, suggested: [...same, ...picked, ...fillers].slice(0, need),
+      allowed: selected.length >= need ? selected : pool, suggested: [...same, ...picked, ...fillers].slice(0, need),
       status: same.length ? '补牌' : '垫牌',
       canSubmit: selected.length === need && same.every(id => selected.includes(id))
     }
@@ -103,5 +103,6 @@ export function playOptions(
   if (selected.every(id => cards.includes(id))) visit(0)
   for (const id of selected) allowed.add(id)
   const status = bestMatch > 0 ? '跟拖拉机' : pairCount ? (pairCount === 1 ? '跟一对' : `跟${pairCount}对`) : '跟牌'
-  return { allowed: [...allowed], status, suggested, canSubmit: selected.length === need && suggested.length === need }
+  return { allowed: selected.length >= need ? selected : [...allowed], status, suggested,
+    canSubmit: selected.length === need && suggested.length === need }
 }

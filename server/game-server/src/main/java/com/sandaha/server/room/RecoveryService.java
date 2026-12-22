@@ -98,6 +98,7 @@ public class RecoveryService implements ApplicationRunner {
                 case "PLAY" -> game.play(data.required("seat").intValue(),
                         List.of(mapper.treeToValue(data.required("cardIds"), Integer[].class)));
                 case "TRUSTEE" -> game.applyTrustee(data.required("seat").intValue(), data.required("auto").booleanValue());
+                case "CALL_BIG" -> game.callBig(data.required("seat").intValue());
                 case "PAOHUZI_ACTION" -> game.paohuzi.act(game, data.required("seat").intValue(),
                         data.required("step").intValue(), data.required("choice").intValue());
                 case "TRICK_RESULT" -> { } // 第四手 PLAY 已完成判胜和计分

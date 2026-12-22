@@ -69,7 +69,13 @@ export class Session {
     return g.phase === 'PLAYING' ? g.turnSeat : -1
   }
   get seconds() {
-    return g.phase === 'BIDDING' ? 20 : g.phase === 'PLAYING' ? 25 : 30
+    const t = room.timers
+    switch (g.phase) {
+      case 'BIDDING': return t.bidSec
+      case 'DECLARE_TRUMP': return t.declareSec
+      case 'BURY_BOTTOM': return t.burySec
+      default: return t.playSec
+    }
   }
 
   connect() {

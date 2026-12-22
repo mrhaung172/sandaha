@@ -223,7 +223,7 @@ class RuleEngineTest {
     }
 
     @Test
-    void throwMaxCheckAndDowngrade() {
+    void throwMustBeMaxOrTheWholePlayIsRejected() {
         TrumpContext spade = new TrumpContext(Suit.SPADE);
         // 主牌 AAK（主 A 两张 + 主 K 一张）满足最大性时合法
         List<Integer> throwCards = new ArrayList<>();
@@ -236,14 +236,11 @@ class RuleEngineTest {
         // 其他家只有小牌 → 甩牌成功
         List<List<Integer>> othersLow = List.of(of(card(Suit.SPADE, 5, 0)), of(card(Suit.HEART, 5, 0)), of(card(Suit.SPADE, 6, 0)));
         MoveValidator.ValidatedPlay ok = MoveValidator.validateLead(throwCards, othersLow, spade, true);
-        assertFalse(ok.downgraded);
-        assertEquals(3, ok.cardIds.size());
-        // 其他家有 大王 → 管住 K 单张 → 甩牌失败，降级为最小单张（主 K）
+        assertEquals(throwCards, ok.cardIds);
+        // 大王能管住单张主 K，整手拒绝。
         List<List<Integer>> othersHigh = List.of(of(card(Suit.JOKER, 21, 0)), of(card(Suit.HEART, 5, 0)), of(card(Suit.SPADE, 6, 0)));
-        MoveValidator.ValidatedPlay fail = MoveValidator.validateLead(throwCards, othersHigh, spade, true);
-        assertTrue(fail.downgraded);
-        assertEquals(1, fail.cardIds.size());
-        assertEquals(card(Suit.SPADE, 13, 0), fail.cardIds.get(0));
+        var fail = assertThrows(RuleException.class, () -> MoveValidator.validateLead(throwCards, othersHigh, spade, true));
+        assertEquals(30010, fail.getCode());
         // 仅主牌可甩：副牌组合甩牌被拒（主牌为黑桃时，梅花 AAK 为副牌甩牌）
         List<Integer> sideThrow = new ArrayList<>(pair(Suit.CLUB, 14));
         sideThrow.add(card(Suit.CLUB, 13, 0));
@@ -251,32 +248,36 @@ class RuleEngineTest {
     }
 
     @Test
-    void failedThrowKeepsTheBeatenUnitIntact() {
+    void failedThrowDoesNotPlayAnySubsetOrAdvanceTheTurn() {
         TrumpContext ctx = new TrumpContext(Suit.SPADE);
         int big = card(Suit.JOKER, 21, 0);
         List<Integer> cards = pair(Suit.SPADE, 8);
         cards.add(big);
-        var pairFail = MoveValidator.validateLead(cards, List.of(pair(Suit.SPADE, 9)), ctx, true);
-        assertEquals(pair(Suit.SPADE, 8), pairFail.cardIds);
-        assertEquals(1, pairFail.pattern.pairs);
-
-        // 对方只有一张更大的单牌，不能拆掉甩牌里更小的对子。
-        int ace = card(Suit.SPADE, 14, 0);
-        cards.set(2, ace);
-        var singleFail = MoveValidator.validateLead(cards, List.of(of(big)), ctx, true);
-        assertEquals(of(ace), singleFail.cardIds);
+        var g = new GameEngine();
+        g.phase = GamePhase.PLAYING;
+        g.ctx = ctx;
+        g.trump = "SPADE";
+        g.dealerSeat = g.leaderSeat = g.turnSeat = 0;
+        g.trickNo = 1;
+        g.hands = List.of(new ArrayList<>(cards), pair(Suit.SPADE, 9), of(1), of(2));
+        assertThrows(RuleException.class, () -> g.play(0, cards));
+        assertEquals(cards, g.hands.getFirst());
+        assertTrue(g.currentTrick.isEmpty());
+        assertTrue(g.history.isEmpty());
+        assertFalse(g.firstPlayDone);
+        assertEquals(0, g.turnSeat);
+        assertEquals(1, g.trickNo);
+        assertEquals(of(big), g.play(0, of(big)).actualCards);
 
         List<Integer> tractor = pair(Suit.SPADE, 5);
         tractor.addAll(pair(Suit.SPADE, 6));
         List<Integer> higher = pair(Suit.SPADE, 8);
         higher.addAll(pair(Suit.SPADE, 9));
-        cards = new ArrayList<>(tractor);
-        cards.add(big);
-        var tractorFail = MoveValidator.validateLead(cards, List.of(higher), ctx, true);
-        assertEquals(tractor, tractorFail.cardIds);
-        assertEquals(List.of(2), tractorFail.pattern.tractorLengths);
-        assertFalse(MoveValidator.validateLead(cards,
-                List.of(pair(Suit.SPADE, 8), pair(Suit.SPADE, 9)), ctx, true).downgraded);
+        var combination = new ArrayList<>(tractor);
+        combination.add(big);
+        assertThrows(RuleException.class, () -> MoveValidator.validateLead(combination, List.of(higher), ctx, true));
+        assertEquals(combination, MoveValidator.validateLead(combination,
+                List.of(pair(Suit.SPADE, 8), pair(Suit.SPADE, 9)), ctx, true).cardIds);
     }
 
     @Test
@@ -285,7 +286,7 @@ class RuleEngineTest {
         List<Integer> jokers = of(card(Suit.JOKER, 21, 0), card(Suit.JOKER, 20, 0));
         List<Integer> low = pair(Suit.SPADE, 5);
         var lead = MoveValidator.validateLead(jokers, List.of(low), ctx, true);
-        assertFalse(lead.downgraded);
+        assertEquals(jokers, lead.cardIds);
         var follow = MoveValidator.validateFollow(low, MoveValidator.leadInfo(jokers, ctx), low, ctx);
         assertEquals(0, TrickResolver.winnerIndex(List.of(
                 new TrickPlay(0, jokers, lead.kind, lead.pattern),

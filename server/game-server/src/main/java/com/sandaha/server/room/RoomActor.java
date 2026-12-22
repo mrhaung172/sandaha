@@ -87,7 +87,7 @@ public class RoomActor {
     private final RoomManager manager;
     private final SerialExecutor serial;
 
-    private ScheduledFuture<?> turnTimer;
+    private ScheduledFuture<?> nextRoundTimer;
     private ScheduledFuture<?> autoFuture;
     private ScheduledFuture<?> cleanupFuture;
     private final Map<Integer, ScheduledFuture<?>> offlineTimers = new LinkedHashMap<>();
@@ -332,7 +332,7 @@ public class RoomActor {
     private Map<String, Object> roomStateBase(int yourSeat) {
         Map<String, Object> m = Maps.map(
                 "roomId", roomId, "roomCode", roomCode, "baseStake", baseStake,
-                "ruleProfileId", ruleProfileId(), "gameType", gameType, "redBlack", redBlack,
+                "ruleProfileId", ruleProfileId(), "gameType", gameType, "redBlack", redBlack, "timers", props.getTimers(),
                 "ownerSeat", ownerSeat, "ownerUserId", ownerUserId,
                 "totalRounds", totalRounds, "roundNo", roundNo, "status", status, "yourSeat", yourSeat, "seats", seatsList());
         return m;
@@ -397,6 +397,7 @@ public class RoomActor {
             trick.add(tm);
         }
         m.put("currentTrick", trick);
+        if (seatIdx != game.dealerSeat) m.put("bigCalls", List.copyOf(game.bigCalls));
         m.put("trickNo", game.trickNo);
         m.put("xianTrickPoints", game.xianTrickPoints);
         m.put("zhuangTrickPoints", game.zhuangTrickPoints);
@@ -445,7 +446,7 @@ public class RoomActor {
         lastActiveAt = System.currentTimeMillis();
         ScheduledFuture<?> of = offlineTimers.remove(idx);
         if (of != null) of.cancel(false);
-        if ("SETTLING".equals(status) && turnTimer == null) {
+        if ("SETTLING".equals(status) && nextRoundTimer == null) {
             if (cleanupFuture != null) {
                 cleanupFuture.cancel(false);
                 cleanupFuture = null;
@@ -461,16 +462,12 @@ public class RoomActor {
                     if (!other.robot && !other.online && game.trustee[other.seat] == 0) scheduleOfflineTrustee(other.seat);
                 }
             }
-            long now = System.currentTimeMillis();
-            if (game.lastActionAt != null && idx < game.lastActionAt.length) {
-                game.lastActionAt[idx] = now;
-            }
             if (game.trustee[idx] == 1) {
                 game.applyTrustee(idx, false);
                 broadcast(Protocol.TRUSTEE_STATE, Maps.map("seat", idx, "auto", false));
                 recordEvent("TRUSTEE", Maps.map("seat", idx, "auto", false), false);
             }
-            // 回到对局时若轮到该玩家，重置完整回合计时，避免离线/恢复后的旧 deadline 立即触发自动操作
+            // 回桌时给当前行动者重新计时。
             if (game.actorSeat() == idx) resetDeadlineForActor();
             scheduleTurn();
         }
@@ -495,7 +492,7 @@ public class RoomActor {
         sendRoomStateToAll();
         if (game == null || !"PLAYING".equals(status)) return;
         scheduleOfflineTrustee(idx);
-        // 离线玩家当前回合不进行 20s 超时代打，等待其回来；离线满 2 分钟由离线托管接手
+        // 离线满 2 分钟才由托管接手。
         if (game.actorSeat() == idx) scheduleTurn();
     }
 
@@ -619,7 +616,6 @@ public class RoomActor {
     private void doBid(int seat, int score, boolean auto, Long reqUserId, int reqSeq) {
         if (game == null) throw new RuleException(20005, "对局尚未开始");
         game.bid(seat, score);
-        if (!auto && game.lastActionAt != null) game.lastActionAt[seat] = System.currentTimeMillis();
         lastActiveAt = System.currentTimeMillis();
         if (game.phase == GamePhase.DECLARE_TRUMP) {
             deadline = System.currentTimeMillis() + props.getTimers().getDeclareSec() * 1000L;
@@ -675,7 +671,6 @@ public class RoomActor {
     private void doDeclare(int seat, String trump, boolean auto, Long reqUserId, int reqSeq) {
         if (game == null) throw new RuleException(20005, "对局尚未开始");
         game.declareTrump(seat, trump);
-        if (!auto && game.lastActionAt != null) game.lastActionAt[seat] = System.currentTimeMillis();
         deadline = System.currentTimeMillis() + props.getTimers().getBurySec() * 1000L;
         recordCritical("TRUMP_DECLARED", Maps.map("seat", seat, "trump", game.trump, "auto", auto), auto);
         broadcast(Protocol.TRUMP_DECLARED, Maps.map("seat", seat, "trump", game.trump, "auto", auto, "deadline", deadline));
@@ -702,7 +697,6 @@ public class RoomActor {
     private void doBury(int seat, List<Integer> cardIds, boolean auto, Long reqUserId, int reqSeq) {
         if (game == null) throw new RuleException(20005, "对局尚未开始");
         game.bury(seat, cardIds);
-        if (!auto && game.lastActionAt != null) game.lastActionAt[seat] = System.currentTimeMillis();
         deadline = System.currentTimeMillis() + props.getTimers().getPlaySec() * 1000L;
         recordCritical("BURY", Maps.map("seat", seat, "cardIds", new ArrayList<>(cardIds), "auto", auto,
                 "handCounts", handCounts()), auto);
@@ -743,7 +737,6 @@ public class RoomActor {
     private void doPaohuzi(int seat, int step, int choice, boolean auto) {
         game.paohuzi.act(game, seat, step, choice);
         lastActiveAt = System.currentTimeMillis();
-        if (!auto) game.lastActionAt[seat] = lastActiveAt;
         recordEvent("PAOHUZI_ACTION", Maps.map("seat", seat, "step", step, "choice", choice), auto);
         if (game.phase == GamePhase.FINISHED) finalizeGame();
         else deadline = lastActiveAt + phaseSec() * 1000L;
@@ -752,6 +745,29 @@ public class RoomActor {
     }
 
     // ====================== 三打哈出牌 ======================
+
+    public void handleCallBig(long userId, String gameId, int trickNo, int reqSeq) {
+        submit(() -> {
+            int seat = seatOfUser(userId);
+            if (seat < 0) { sendError(userId, reqSeq, 20004, "你不在该房间中"); return; }
+            if (!"PLAYING".equals(status) || !game.gameId.equals(gameId) || game.trickNo != trickNo) {
+                sendError(userId, reqSeq, 20005, "本轮已结束");
+                return;
+            }
+            try {
+                if (game.callBig(seat)) {
+                    var data = Maps.map("seat", seat, "gameId", gameId, "trickNo", trickNo);
+                    recordEvent("CALL_BIG", data, false);
+                    for (Seat other : seats) {
+                        if (other.seat != game.dealerSeat) sendToSeat(other.seat, Protocol.BIG_CALLED, data);
+                    }
+                }
+                sendAck(userId, reqSeq);
+            } catch (RuleException e) {
+                sendError(userId, reqSeq, e.getCode(), e.getMessage());
+            }
+        });
+    }
 
     public void handlePlay(long userId, List<Integer> cardIds, int reqSeq) {
         submit(() -> {
@@ -771,12 +787,11 @@ public class RoomActor {
     private void doPlay(int seat, List<Integer> cardIds, boolean auto, Long reqUserId, int reqSeq) {
         if (game == null) throw new RuleException(20005, "对局尚未开始");
         PlayOutcome out = game.play(seat, cardIds);
-        if (!auto && game.lastActionAt != null) game.lastActionAt[seat] = System.currentTimeMillis();
         lastActiveAt = System.currentTimeMillis();
         Map<String, Object> cardEv = Maps.map(
                 "seat", seat, "cardIds", new ArrayList<>(out.actualCards),
                 "kind", out.kind, "kindLabel", kindLabel(out.kind),
-                "downgraded", out.downgraded, "auto", auto,
+                "auto", auto,
                 "handCounts", handCounts(), "trickNo", out.trickCompleted ? out.completedTrick.trickNo : game.trickNo);
         putIfNotNull(cardEv, "pattern", patternSummary(out.pattern));
         recordEvent("PLAY", cardEv, auto);
@@ -906,9 +921,9 @@ public class RoomActor {
 
     private void scheduleNextRound() {
         int token = ++turnToken;
-        turnTimer = scheduler.schedule(() -> submit(() -> {
+        nextRoundTimer = scheduler.schedule(() -> submit(() -> {
             if (token != turnToken || !"SETTLING".equals(status)) return;
-            turnTimer = null;
+            nextRoundTimer = null;
             if (hasOnlineHuman()) doStartNextRound(0, -1);
             else scheduleOfflineCleanup();
         }), Instant.ofEpochMilli(deadline));
@@ -959,7 +974,6 @@ public class RoomActor {
             try {
                 if (!"PLAYING".equals(status)) throw new RuleException(20005, "当前没有进行中的对局");
                 game.applyTrustee(seat, auto);
-                if (!auto && game.lastActionAt != null) game.lastActionAt[seat] = System.currentTimeMillis();
                 broadcast(Protocol.TRUSTEE_STATE, Maps.map("seat", seat, "auto", auto));
                 recordEvent("TRUSTEE", Maps.map("seat", seat, "auto", auto), auto);
                 sendAck(userId, reqSeq);
@@ -997,7 +1011,7 @@ public class RoomActor {
             Seat cur = seats.get(idx);
             if (cur == null || cur.online || game == null || !"PLAYING".equals(status)) return;
             if (game.trustee[idx] == 1) return;
-            // 2 分钟无主动操作/离线满 2 分钟才进入托管
+            // 仍处于离线状态，满 2 分钟后接管。
             game.applyTrustee(idx, true);
             broadcast(Protocol.TRUSTEE_STATE, Maps.map("seat", idx, "auto", true));
             recordEvent("TRUSTEE", Maps.map("seat", idx, "auto", true), true);
@@ -1175,7 +1189,7 @@ public class RoomActor {
 
     private void cancelTimers() {
         turnToken++;
-        if (turnTimer != null) { turnTimer.cancel(false); turnTimer = null; }
+        if (nextRoundTimer != null) { nextRoundTimer.cancel(false); nextRoundTimer = null; }
         if (autoFuture != null) { autoFuture.cancel(false); autoFuture = null; }
         for (ScheduledFuture<?> f : offlineTimers.values()) f.cancel(false);
         offlineTimers.clear();
@@ -1203,7 +1217,6 @@ public class RoomActor {
 
     private void scheduleTurn() {
         if (disposed) return;
-        if (turnTimer != null) { turnTimer.cancel(false); turnTimer = null; }
         if (autoFuture != null) { autoFuture.cancel(false); autoFuture = null; }
         final int token = ++turnToken;
         if (game == null || "FINISHED".equals(status) || game.phase == GamePhase.FINISHED) return;
@@ -1211,40 +1224,14 @@ public class RoomActor {
         if (actor < 0 || actor >= 4) return;
         Seat s = seats.get(actor);
         if (s == null) return;
-        // 强制动作由服务端自动执行，并留出看牌时间。
+        // 真人倒计时仅作提醒。只有规则强制动作、人机和托管才安排自动操作。
         boolean draw = game.paohuzi != null && game.paohuzi.awaitingDraw();
         boolean autoStep = game.paohuzi != null && game.paohuzi.awaitingAuto();
         if (autoStep || s.robot || game.trustee[actor] == 1) {
             long delay = draw ? 1200 : autoStep ? 750 : s.robot ? 900 : 400;
             autoFuture = scheduler.schedule(() -> submit(() -> safeAuto(actor, token)),
                     Instant.now().plusMillis(delay));
-        } else if (!s.online) {
-            // 离线/暂离玩家：不做回合超时代打，等待其回来；离线满 2 分钟由离线托管定时器接管
-            return;
-        } else {
-            if (deadline <= System.currentTimeMillis()) resetDeadlineForActor();
-            turnTimer = scheduler.schedule(() -> submit(() -> onTimeout(actor, token)), Instant.ofEpochMilli(deadline));
         }
-    }
-
-    private void onTimeout(int actor, int token) {
-        if (token != turnToken || disposed || game == null) return;
-        if (game.phase == GamePhase.FINISHED || !"PLAYING".equals(status)) return;
-        if (game.actorSeat() != actor) return;
-        if (seats.get(actor) != null && seats.get(actor).robot) {
-            safeAuto(actor, token);
-            return;
-        }
-        // 超时仍由 AI 代打当前操作，但不立即托管；连续 2 分钟没有主动操作才开启托管
-        long now = System.currentTimeMillis();
-        long last = (game.lastActionAt != null && actor < game.lastActionAt.length) ? game.lastActionAt[actor] : 0L;
-        boolean shouldTrustee = last <= 0 || now - last >= 120_000L;
-        if (shouldTrustee && game.trustee[actor] != 1) {
-            game.applyTrustee(actor, true);
-            broadcast(Protocol.TRUSTEE_STATE, Maps.map("seat", actor, "auto", true));
-            recordEvent("TRUSTEE", Maps.map("seat", actor, "auto", true), true);
-        }
-        safeAuto(actor, token);
     }
 
     private void safeAuto(int actor, int token) {
@@ -1333,16 +1320,9 @@ public class RoomActor {
             return;
         }
         status = "PLAYING";
-        long now = System.currentTimeMillis();
-        if (game.lastActionAt == null || game.lastActionAt.length < 4) {
-            game.lastActionAt = new long[]{now, now, now, now};
-        } else {
-            for (int s = 0; s < 4; s++) game.lastActionAt[s] = now;
-        }
-        // 恢复后所有真人均处于离线：暂停推进，等待真人重新进入对局后再调度；
-        // 避免玩家未回来时后台按旧 deadline 自动代叫分/代出牌
+        // 恢复后暂停推进，等待真人重新回桌。
         cancelTimers();
-        deadline = now + phaseSec() * 1000L;
+        deadline = System.currentTimeMillis() + phaseSec() * 1000L;
         scheduleOfflineCleanup();
     }
 

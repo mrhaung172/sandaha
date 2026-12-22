@@ -97,6 +97,25 @@ try {
     await p.keyboard.press('Enter')
     assert.equal(await p.evaluate(() => sent.filter((c) => c.cmd === 1104).length), 1)
 
+    // 庄家出过牌时，在等另一位闲家出牌也可以喊大。
+    await load('waiting')
+    assert.equal(await p.locator('.call-big').count(), 0)
+    await p.evaluate(async () => {
+      const { store } = await import('/src/stores/game.ts')
+      store.game.dealerSeat = 1
+    })
+    await p.getByRole('button', { name: '喊大' }).click()
+    assert.deepEqual(await p.evaluate(() => sent), [{ cmd: 1107, data: { gameId: 'g-mock', trickNo: 7 } }])
+    await p.evaluate(async () => {
+      const { store } = await import('/src/stores/game.ts')
+      store.game.bigCalls = [store.room.yourSeat]
+      store.game.deadline = Date.now() - 1000
+      store.game.turnSeat = store.room.yourSeat
+    })
+    await p.getByText('请操作').waitFor()
+    assert.ok(await p.getByRole('button', { name: '已喊大' }).isDisabled())
+    assert.equal(await p.evaluate(() => sent.length), 1)
+
     await load('paohuzi')
     const before = await p.evaluate(() => sessionStorage.sd_phz_hand)
     await drag([await point(0), await point(6)])

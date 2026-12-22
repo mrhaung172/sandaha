@@ -136,6 +136,8 @@
   background: var(--g-gold);
 }
 .ab-timer.urgent { background: var(--c-danger); color: #fff; animation: pulse 0.8s ease infinite; }
+.ab-timer.expired { background: var(--c-danger); color: #fff; }
+.call-big:disabled { opacity: 0.85; }
 .ab-buttons { display: flex; align-items: center; justify-content: center; flex-wrap: wrap; gap: 8px; }
 .ab-buttons .btn-gold, .ab-buttons .btn-ghost { padding: 8px 18px; }
 .ab-buttons .btn-gold.play-btn { min-width: 110px; }

@@ -23,6 +23,7 @@ public final class Protocol {
     public static final int PLAY_CARDS = 1104;
     public static final int SURRENDER = 1105;
     public static final int TRUSTEE = 1106;
+    public static final int CALL_BIG = 1107;
     public static final int PAOHUZI_ACTION = 1110;
 
     public static final int PING = 9000;
@@ -54,6 +55,7 @@ public final class Protocol {
     public static final int UNDERCUT_REVEAL = 2024;
     public static final int LEGAL_HINT = 2025;
     public static final int TURN_DEADLINE = 2026; // 回合计时更新（重连/取消托管后重置）
+    public static final int BIG_CALLED = 2027; // 仅同桌闲家收到
     public static final int GAME_OVER = 2030;
     public static final int GAME_SNAPSHOT = 2040;
 

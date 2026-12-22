@@ -31,10 +31,12 @@ class RoomActorTest {
     private final PersistQueue persist = mock(PersistQueue.class);
     private final JdbcTemplate jdbc = mock(JdbcTemplate.class);
     private final Map<Long, Map<String, Object>> snapshots = new HashMap<>();
+    private final List<Long> callRecipients = new ArrayList<>();
     private final SessionRegistry sessions = new SessionRegistry(mapper, new AppProperties()) {
         @Override
         public void send(long userId, int cmd, String roomId, Map<String, Object> data) {
             if (cmd == Protocol.GAME_SNAPSHOT) snapshots.put(userId, data);
+            if (cmd == Protocol.BIG_CALLED) callRecipients.add(userId);
         }
     };
     private final RoomActor room = new RoomActor("room", "123456", 10, 8, sessions, persist,
@@ -56,6 +58,66 @@ class RoomActorTest {
     }
 
     @Test
+    void manualTurnsHaveReminderDeadlinesButOnlyTrusteeSchedulesPlay() {
+        startFourPlayers(room);
+        var state = room.buildSnapshotObject();
+        var g = state.game;
+        int seat = g.firstBidSeat;
+        long user = seat + 1L;
+        assertThat(state.deadline - state.savedAt).isBetween(59000L, 60000L);
+        room.handleBid(user, 5, 1);
+        state = room.buildSnapshotObject();
+        assertThat(state.deadline - state.savedAt).isBetween(59000L, 60000L);
+        room.handleDeclare(user, "SPADE", 2);
+        state = room.buildSnapshotObject();
+        assertThat(state.deadline - state.savedAt).isBetween(89000L, 90000L);
+        room.handleBury(user, List.copyOf(g.bottom), 3);
+        state = room.buildSnapshotObject();
+        assertThat(state.deadline - state.savedAt).isBetween(59000L, 60000L);
+        verifyNoInteractions(scheduler);
+        room.handleTrustee(user, true, 4);
+        verify(scheduler).schedule(any(Runnable.class), any(Instant.class));
+    }
+
+    @Test
+    void bigCallIsPrivateToDefendersAndIndependentOfTurnAndStrength() {
+        startFourPlayers(room);
+        var g = room.buildSnapshotObject().game;
+        g.bid(g.firstBidSeat, 5);
+        g.declareTrump(g.dealerSeat, "NONE");
+        g.bury(g.dealerSeat, List.copyOf(g.bottom));
+        g.dealerSeat = 1;
+        g.turnSeat = g.leaderSeat = 0;
+        int[] cards = {0, 16, 2, 4}; // 庄家第二位出黑桃 A，牌力最大。
+        for (int i = 0; i < 4; i++) g.hands.set(i, new ArrayList<>(List.of(cards[i], 22 + i)));
+        room.handlePlay(1, List.of(0), 1);
+        room.handleCallBig(3, g.gameId, 1, 2);
+        assertThat(callRecipients).isEmpty();
+        room.handlePlay(2, List.of(16), 3);
+        long deadline = room.buildSnapshotObject().deadline;
+        room.handleCallBig(2, g.gameId, 1, 4);
+        room.handleCallBig(3, "old", 1, 5);
+        room.handleCallBig(3, g.gameId, 2, 6);
+        assertThat(callRecipients).isEmpty();
+        room.handleCallBig(1, g.gameId, 1, 7); // 已出小牌
+        room.handleCallBig(1, g.gameId, 1, 8); // 同轮不重复
+        room.handleCallBig(4, g.gameId, 1, 9); // 还没轮到
+        room.handleCallBig(3, g.gameId, 1, 10); // 正在出牌
+        assertThat(callRecipients).containsExactly(1L, 3L, 4L, 1L, 3L, 4L, 1L, 3L, 4L);
+        assertThat(g.turnSeat).isEqualTo(2);
+        assertThat(g.currentTrick).hasSize(2);
+        assertThat(room.buildSnapshotObject().deadline).isEqualTo(deadline);
+        room.handleGetSnapshot(2, 11);
+        room.handleGetSnapshot(3, 12);
+        assertThat(snapshots.get(2L)).doesNotContainKey("bigCalls");
+        assertThat(snapshots.get(3L)).containsEntry("bigCalls", List.of(0, 3, 2));
+        room.handlePlay(3, List.of(2), 13);
+        room.handlePlay(4, List.of(4), 14);
+        assertThat(g.bigCalls).isEmpty();
+        assertThat(g.lastTrick.winnerSeat).isEqualTo(1);
+    }
+
+    @Test
     void paohuziRoundRestoresPrivateChoicesAndRoomRules() throws Exception {
         room.gameType = "paohuzi";
         assertThat(room.summary()).containsEntry("redBlack", true);
@@ -65,6 +127,8 @@ class RoomActorTest {
         assertThat(before.gameType).isEqualTo("paohuzi");
         assertThat(before.redBlack).isFalse();
         var g = before.game;
+        room.handleCallBig(1, g.gameId, g.trickNo, 0);
+        assertThat(callRecipients).isEmpty();
         int actor = g.turnSeat;
         for (long user = 1; user <= 4; user++) {
             var snapshot = snapshots.get(user);
@@ -245,9 +309,12 @@ class RoomActorTest {
                 Map.of("event_seq", 5L, "event_type", "PLAY", "payload",
                         mapper.writeValueAsBytes(Map.of("seat", 0, "cardIds", List.of(card)))),
                 Map.of("event_seq", 6L, "event_type", "TRUSTEE", "payload",
-                        mapper.writeValueAsBytes(Map.of("seat", 2, "auto", true)))));
+                        mapper.writeValueAsBytes(Map.of("seat", 2, "auto", true))),
+                Map.of("event_seq", 7L, "event_type", "CALL_BIG", "payload",
+                        mapper.writeValueAsBytes(Map.of("seat", 3)))));
         recovery.replayAfterSnapshot(state);
-        assertThat(state.eventSeq).isEqualTo(6);
+        assertThat(state.eventSeq).isEqualTo(7);
+        assertThat(state.game.bigCalls).containsExactly(3);
         assertThat(state.game.turnSeat).isOne();
         assertThat(state.game.currentTrick.getFirst().cardIds).containsExactly(card);
         assertThat(state.game.hands.getFirst()).hasSize(20).doesNotContain(card);

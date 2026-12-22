@@ -74,11 +74,13 @@ public class UserService {
                  "bid":{"start":80,"step":5,"min":5,"rounds":1,
                         "forceBidWhenManyTrump":{"enabled":true,"trumpCount":7,"maxBid":70}},
                  "trump":{"allowNoTrump":true,"noTrumpOrder":"JOKER_7_2"},
-                 "throwRule":{"onlyTrump":true,"failPolicy":"DOWNGRADE_MIN_UNIT"},
+                 "throwRule":{"onlyTrump":true,"failPolicy":"REJECT"},
                  "undercut":{"requireTrump":true,"single":1,"pair":2,"tractorPerPair":2,"throw":1},
                  "settleTable":"standard_v1","baseStake":10}
                 """;
         jdbc.update("INSERT INTO t_rule_profile (profile_id, name, json_body) " +
-                "VALUES ('hunan_standard', '湖南标准', CAST(? AS jsonb)) ON CONFLICT (profile_id, version) DO NOTHING", json);
+                "VALUES ('hunan_standard', '湖南标准', CAST(? AS jsonb)) ON CONFLICT (profile_id, version) DO UPDATE " +
+                "SET json_body=jsonb_set(t_rule_profile.json_body, '{throwRule,failPolicy}', excluded.json_body #> '{throwRule,failPolicy}') " +
+                "WHERE t_rule_profile.json_body #>> '{throwRule,failPolicy}' = 'DOWNGRADE_MIN_UNIT'", json);
     }
 }

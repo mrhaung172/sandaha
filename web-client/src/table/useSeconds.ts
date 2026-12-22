@@ -7,7 +7,11 @@ export function useSeconds(deadline: number) {
   useEffect(() => {
     if (!deadline) return
     setSeconds(remaining())
-    const id = setInterval(() => setSeconds(remaining()), 200)
+    const id = setInterval(() => {
+      const left = remaining()
+      setSeconds(left)
+      if (!left) clearInterval(id)
+    }, 200)
     return () => clearInterval(id)
   }, [deadline])
   return seconds

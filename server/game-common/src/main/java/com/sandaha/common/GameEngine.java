@@ -46,7 +46,7 @@ public class GameEngine {
     public boolean firstPlayDone = false;
     public boolean surrender = false;
     public int[] trustee = new int[]{0, 0, 0, 0};
-    public long[] lastActionAt = new long[]{0L, 0L, 0L, 0L}; // 每位玩家最近一次主动操作时间（用于 2 分钟托管判定）
+    public List<Integer> bigCalls = new ArrayList<>(); // 本轮已喊大的闲家
     public SettlementResult settlement;
     public LastTrickInfo lastTrick;
     public PaohuziRound paohuzi;
@@ -87,8 +87,7 @@ public class GameEngine {
         this.firstPlayDone = false;
         this.surrender = false;
         this.trustee = new int[]{0, 0, 0, 0};
-        long now = System.currentTimeMillis();
-        this.lastActionAt = new long[]{now, now, now, now};
+        this.bigCalls.clear();
         this.settlement = null;
         this.lastTrick = null;
         this.ctx = null;
@@ -280,6 +279,17 @@ public class GameEngine {
 
     // ====================== 出牌 ======================
 
+    /** 喊大是闲家自己的判断，不校验牌力，也不改变出牌权。 */
+    public boolean callBig(int seat) {
+        if (phase != GamePhase.PLAYING || paohuzi != null || seat == dealerSeat
+                || currentTrick.stream().noneMatch(p -> p.seat == dealerSeat)) {
+            throw new RuleException(20005, "本轮庄家出牌后，闲家才能喊大");
+        }
+        if (bigCalls.contains(seat)) return false;
+        bigCalls.add(seat);
+        return true;
+    }
+
     public PlayOutcome play(int seat, List<Integer> cardIds) {
         if (paohuzi != null) throw new RuleException(30009, "请使用跑胡子操作");
         if (phase != GamePhase.PLAYING) throw new RuleException(20005, "当前阶段不能出牌");
@@ -313,7 +323,6 @@ public class GameEngine {
         out.actualCards = actual;
         out.pattern = v.pattern;
         out.kind = v.kind;
-        out.downgraded = v.downgraded;
         firstPlayDone = true;
 
         if (currentTrick.size() < SEATS) {
@@ -348,6 +357,7 @@ public class GameEngine {
         lti.pairs = winnerPlay.pattern != null ? winnerPlay.pattern.pairs : 0;
         lti.points = points;
         lastTrick = lti;
+        bigCalls.clear();
 
         out.trickCompleted = true;
         out.completedTrick = th;

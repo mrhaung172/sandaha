@@ -105,6 +105,7 @@ function createGameStore() {
     roundNo: 0,
     status: 'WAITING',
     totalRounds: 8,
+    timers: { bidSec: 60, declareSec: 60, burySec: 90, playSec: 60 },
     /** 玩法标识（服务端未下发时默认三打哈），用于选择牌桌模块 */
     gameType: 'sandaha',
     redBlack: true,
@@ -130,6 +131,7 @@ function createGameStore() {
     /** 庄家自己扣下的 8 张底牌（仅庄家可见，记牌器中展示） */
     myBuried: [] as number[],
     currentTrick: [] as Array<{ seat: number; cardIds: number[]; kind?: number; pattern?: any }>,
+    bigCalls: [] as number[],
     // 2D 牌桌展示用：本轮打出的牌保留一段时间，直到下一轮新牌打出
     tablePlays: [] as Array<{ seat: number; cardIds: number[]; kind?: number; pattern?: any }>,
     awaitingNewTrick: false,
@@ -195,6 +197,7 @@ function createGameStore() {
     gateChallenge: null as { id: string; issuedAt: number } | null,
     pausedRoom: loadPausedRoom(),
     playPending: false,
+    rejectedThrow: [] as number[],
     room, game, ui,
     get sortedHand() { return sortHand(game.hand, game.trump) },
     get isDealer() { return game.dealerSeat === room.yourSeat },
@@ -204,7 +207,17 @@ function createGameStore() {
       game.hand, ui.selected, game.trump, game.leadGroup, game.mustPlayCount,
       game.currentTrick[0]?.pattern?.tractorLengths ?? [], game.selectable
     ) },
-    get canSubmit() { return this.canPlay && this.wsStatus === 'open' && !this.playPending && this.play.canSubmit },
+    get throwRejected() {
+      return this.rejectedThrow.length > 0 && this.rejectedThrow.length === ui.selected.length &&
+        this.rejectedThrow.every(id => ui.selected.includes(id))
+    },
+    get canSubmit() {
+      return this.canPlay && this.wsStatus === 'open' && !this.playPending && !this.throwRejected && this.play.canSubmit
+    },
+    get canCallBig() {
+      return room.gameType === 'sandaha' && game.phase === 'PLAYING' && !this.isDealer &&
+        game.currentTrick.some(p => p.seat === game.dealerSeat)
+    },
     get canBury() { return game.phase === 'BURY_BOTTOM' && this.isDealer && game.trustee[room.yourSeat] !== 1 },
     get isMyBidTurn() { return game.phase === 'BIDDING' && game.currentBidder === room.yourSeat },
     get isMyDeclareTurn() { return game.phase === 'DECLARE_TRUMP' && this.isDealer },
@@ -533,6 +546,8 @@ function createGameStore() {
 
   function resetGameState() {
     state.playPending = false
+    state.rejectedThrow = []
+    game.bigCalls = []
     game.paohuzi = null
     trickToken++
     game.tablePlays = []
@@ -693,22 +708,13 @@ function createGameStore() {
         ui.selected.splice(idx, 1)
         sfx.play('deselect')
       } else {
-        const need = game.mustPlayCount
-        if (need > 0 && ui.selected.length >= need) {
-          const replaceIdx = [...ui.selected].reverse().findIndex((x) => !game.mandatory.includes(x))
-          if (replaceIdx >= 0) {
-            ui.selected.splice(ui.selected.length - 1 - replaceIdx, 1)
-          } else {
-            return
-          }
-        }
         ui.selected.push(id)
         sfx.play('select')
       }
     }
   }
   function clearSelection() {
-    ui.selected = [...game.mandatory]
+    if (!state.playPending) ui.selected = [...game.mandatory]
   }
   function hintSelect() {
     if (!state.canPlay || state.playPending || !state.play.suggested.length) return
@@ -719,6 +725,12 @@ function createGameStore() {
     if (!state.canSubmit) return
     state.playPending = true
     ws.send(1104, { cardIds: [...ui.selected] })
+  }
+
+  function callBig() {
+    if (!state.canCallBig || game.bigCalls.includes(room.yourSeat) || state.wsStatus !== 'open') return
+    sfx.unlock()
+    ws.send(1107, { gameId: game.gameId, trickNo: game.trickNo })
   }
 
   function paohuziAction(choice: number) {
@@ -890,6 +902,7 @@ function createGameStore() {
       }
       case 2020: { // PLAY_TURN
         state.playPending = false
+        state.rejectedThrow = []
         game.phase = 'PLAYING'
         game.turnSeat = data.seat
         if (data.trickNo) game.trickNo = data.trickNo
@@ -949,7 +962,6 @@ function createGameStore() {
           game.leadGroup = -1
           game.mustPlayCount = 0
         }
-        if (data.downgraded) toast(`甩牌失败，已改出${data.pattern.typeLabel}`, 'info', 2200)
         ui.lastPlayed = { ...data, seq: ui.playTick + 1 }
         ui.playTick++
         // 解析器也把跟不出对子、连对时的散牌归到 isThrow，只有首出才播报甩牌。
@@ -967,6 +979,7 @@ function createGameStore() {
       }
       case 2022: { // TRICK_RESULT
         game.currentTrick = []
+        game.bigCalls = []
         game.selectable = null
         game.mandatory = []
         game.leadGroup = -1
@@ -1002,6 +1015,11 @@ function createGameStore() {
         }
         ui.lastTrickResult = { ...data, seq: ui.trickTick + 1 }
         ui.trickTick++
+        break
+      }
+      case 2027: { // BIG_CALLED
+        game.bigCalls.push(data.seat)
+        sfx.speak('call_big')
         break
       }
       case 2023: { // TRUSTEE_STATE
@@ -1062,6 +1080,12 @@ function createGameStore() {
         break
       }
       case 9001: { // ERROR
+        if (data.code === 30010 && state.playPending) {
+          state.playPending = false
+          state.rejectedThrow = [...ui.selected]
+          sfx.play('error')
+          break
+        }
         state.playPending = false
         const msg = data.msg || '操作失败'
         toast(msg, 'error', 2600)
@@ -1108,6 +1132,7 @@ function createGameStore() {
     room.roundNo = data.roundNo ?? room.roundNo
     room.status = data.status || room.status
     room.totalRounds = data.totalRounds ?? room.totalRounds
+    if (data.timers) room.timers = data.timers
     room.gameType = data.gameType || 'sandaha'
     room.redBlack = data.redBlack ?? true
     room.seats = data.seats || []
@@ -1115,6 +1140,7 @@ function createGameStore() {
 
   function applySnapshot(data: any) {
     state.playPending = false
+    state.rejectedThrow = []
     applyRoomState(data)
     if (!data.phase) {
       // 等待中的房间快照（对局尚未开始）：停留在房间等待页
@@ -1142,6 +1168,7 @@ function createGameStore() {
     game.bottom = data.bottom || []
     game.myBuried = state.isDealer && game.phase === 'PLAYING' ? game.bottom : []
     game.currentTrick = data.currentTrick || []
+    game.bigCalls = data.bigCalls ?? []
     game.tablePlays = (data.currentTrick || []).map((t: any) => ({
       seat: t.seat, cardIds: t.cardIds || [], kind: t.kind, pattern: t.pattern
     }))
@@ -1200,7 +1227,7 @@ function createGameStore() {
     createRoom, joinRoom, leaveRoom, setReady, kickPlayer, dissolveRoom, startRoomGame, readyNextRound,
     deleteRoom,
     bid, declareTrump, confirmBury, toggleCard, clearSelection, hintSelect, playSelected, paohuziAction,
-    surrender, toggleTrustee, backToLobby, toast, seatName
+    surrender, toggleTrustee, callBig, backToLobby, toast, seatName
   })
 }
 
