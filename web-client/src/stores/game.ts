@@ -3,6 +3,7 @@ import { ws } from '../api/ws'
 import { sortHand, cardGroup } from '../data/cards'
 import { playOptions } from '../games/sandaha/play'
 import type { PaohuziView } from '../games/paohuzi/types'
+import { applyPaohuziUpdate } from '../games/paohuzi/sync'
 import type { GameId } from '../games/registry'
 import { sfx } from '../game/audio'
 import { announceBid, cardAnnouncement, paohuziVoices, restoreTablePlays, type TrickPlay } from '../game/voice'
@@ -472,7 +473,7 @@ function createGameStore() {
   }
 
   function doLogin() {
-    const data: Record<string, any> = {}
+    const data: Record<string, any> = { phzDelta: true }
     if (token) data.token = token
     const resume = resumeRoomId || ((state.view === 'table' || state.view === 'room') && room.roomId ? room.roomId : '')
     if (resume) data.resumeRoomId = resume
@@ -1045,6 +1046,17 @@ function createGameStore() {
         applySnapshot(data)
         break
       }
+      case 2041: { // PAOHUZI_UPDATE
+        if (!applyPaohuziUpdate(game, data)) {
+          ws.send(1009)
+          break
+        }
+        announcePaohuzi(game.paohuzi, data.gameId)
+        state.playPending = false
+        ui.selected = []
+        ui.snapshotTick++
+        break
+      }
       case 9001: { // ERROR
         if (data.code === 30010 && state.playPending) {
           state.playPending = false
@@ -1102,6 +1114,17 @@ function createGameStore() {
     room.gameType = data.gameType || 'sandaha'
     room.redBlack = data.redBlack ?? true
     room.seats = data.seats || []
+    if (room.gameType === 'paohuzi' && room.seats.length === 4) {
+      game.online = room.seats.map(s => Number(s.online))
+    }
+  }
+
+  function announcePaohuzi(ph: PaohuziView | null, gameId: string) {
+    if (ph && gameId === game.gameId && ph.step === paohuziStep + 1) {
+      const clip = paohuziVoices.get(ph.lastAction)
+      if (clip) sfx.speak(clip)
+    }
+    paohuziStep = ph?.step ?? -1
   }
 
   function applySnapshot(data: any) {
@@ -1118,13 +1141,9 @@ function createGameStore() {
       ui.snapshotTick++
       return
     }
-    // 跑胡子每次操作都发快照，胡牌也在最后一帧确认。重连首帧和重复快照不报牌。
+    // 结算帧与局内增量沿用同一报牌顺序。重连首帧和重复快照不报牌。
     const ph: PaohuziView | null = data.paohuzi ?? null
-    if (ph && data.gameId === game.gameId && ph.step === paohuziStep + 1) {
-      const clip = paohuziVoices.get(ph.lastAction)
-      if (clip) sfx.speak(clip)
-    }
-    paohuziStep = ph?.step ?? -1
+    announcePaohuzi(ph, data.gameId)
     game.phase = data.phase || 'BIDDING'
     game.paohuzi = ph
     game.gameId = data.gameId || ''

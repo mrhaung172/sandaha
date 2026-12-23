@@ -8,11 +8,11 @@ unit=/etc/systemd/system/sandaha.service
 release=$root/releases/${1:?staged release id required}
 [[ $1 =~ ^[0-9]{8}-[0-9]{6}-[0-9]{3}$ ]]
 test -f "$release/web/index.html"
-test -s "$release/app/game-server.jar"
+test -x "$release/app/sandaha-server"
 test ! -e "$root/current"
 test ! -e original
 grep -q 'jdbc:mysql://127.0.0.1:3307/sandaha_game' "$unit"
-grep -q '^DB_URL=jdbc:postgresql://127.0.0.1:5432/sandaha_game?' postgres.env
+grep -Fxq 'DB_URL=postgresql://127.0.0.1:5432/sandaha_game' postgres.env
 set -a
 source ./postgres.env
 export PGUSER=$DB_USER PGPASSWORD=$DB_PASSWORD PGDATABASE=sandaha_game

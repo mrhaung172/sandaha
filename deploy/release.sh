@@ -13,10 +13,16 @@ case "${1,,}" in
     *) exit 2 ;;
 esac
 test -f "$new/web/index.html"
-test -s "$new/app/game-server.jar"
 test "$new" != "$old"
 restart=false
-if ! cmp -s "$new/app/game-server.jar" "$old/app/game-server.jar"; then
+unit=/etc/systemd/system/sandaha.service
+upgrade_unit=false
+if [[ ${1,,} != frontend ]] && ! cmp -s "$new/app/sandaha-server" "$old/app/sandaha-server"; then
+    if [[ ! -x "$new/app/sandaha-server" || ! -s "$new/app/sandaha-server" ]]; then
+        echo 'The selected release has no executable Rust backend.' >&2
+        exit 1
+    fi
+    test "$(uname -m)" = x86_64
     restart=true
     busy=$(runuser -u postgres -- psql -XAt -d sandaha_game -c "SELECT count(*) FROM t_room_state WHERE status IN ('PLAYING','SETTLING')")
     if [[ $busy != 0 ]]; then echo "Active games: $busy. Try again after settlement." >&2; exit 1; fi
@@ -24,6 +30,11 @@ if ! cmp -s "$new/app/game-server.jar" "$old/app/game-server.jar"; then
     backup="$root/backups/$(date +%Y%m%d-%H%M%S).dump"
     (umask 077; runuser -u postgres -- pg_dump -Fc sandaha_game > "$backup")
     pg_restore -l "$backup" >/dev/null
+    if [[ ! -f "$old/app/sandaha-server" ]]; then
+        test -s "$new/sandaha.service"
+        cp -p "$unit" "$backup.service"
+        upgrade_unit=true
+    fi
 fi
 
 switch_link() {
@@ -32,6 +43,10 @@ switch_link() {
 }
 
 check_release() {
+    if $upgrade_unit; then
+        install -m 644 "$new/sandaha.service" "$unit" || return 1
+        systemctl daemon-reload || return 1
+    fi
     if $restart; then
         local start
         start=$(stat -c %s "$root/logs/server.log") || return 1
@@ -51,6 +66,10 @@ switch_link "$new" current
 if ! check_release; then
     echo 'Release check failed. Restoring previous application.' >&2
     switch_link "$old" current
+    if $upgrade_unit; then
+        cp -p "$backup.service" "$unit"
+        systemctl daemon-reload
+    fi
     if $restart; then systemctl restart sandaha; fi
     exit 1
 fi

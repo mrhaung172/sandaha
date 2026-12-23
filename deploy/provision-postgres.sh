@@ -18,5 +18,5 @@ SQL
 cat > postgres.env <<ENV
 DB_USER=$role
 DB_PASSWORD=$password
-DB_URL=jdbc:postgresql://127.0.0.1:5432/$db?reWriteBatchedInserts=true
+DB_URL=postgresql://127.0.0.1:5432/$db
 ENV

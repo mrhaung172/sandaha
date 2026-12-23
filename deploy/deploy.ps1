@@ -3,8 +3,7 @@ param(
     [ValidateSet('All', 'Frontend', 'Backend', 'Rollback')]
     [string]$Part = 'All',
     [string]$Server = 'bsy-production',
-    [string]$JavaHome = $env:JAVA_HOME,
-    [string]$Maven = 'mvn.cmd',
+    [switch]$BuildOnly,
     [switch]$StageOnly
 )
 $ErrorActionPreference = 'Stop'
@@ -16,11 +15,11 @@ function Invoke-CheckedCommand {
     if ($LASTEXITCODE -ne 0) { throw "$Program failed (exit $LASTEXITCODE)" }
 }
 
-$oldJava = $env:JAVA_HOME
+$oldLinker = $env:CARGO_TARGET_X86_64_UNKNOWN_LINUX_MUSL_LINKER
 Push-Location "$PSScriptRoot\.."
 try {
     if ($Part -eq 'Rollback') {
-        if ($StageOnly) { throw 'Rollback cannot be staged.' }
+        if ($StageOnly -or $BuildOnly) { throw 'Rollback cannot be staged.' }
         Invoke-CheckedCommand ssh.exe @sshOptions $Server 'cd /opt/sandaha/current && bash release.sh Rollback'
         return
     }
@@ -30,16 +29,13 @@ try {
     New-Item -ItemType Directory -Path $build | Out-Null
     Copy-Item deploy/release.sh $build
     if ($Part -ne 'Frontend') {
-        if ($JavaHome) { $env:JAVA_HOME = $JavaHome }
-        if ($Maven -eq 'mvn.cmd' -and !(Get-Command $Maven -ErrorAction SilentlyContinue)) {
-            $Maven = Get-ChildItem "$HOME\.m2\wrapper\dists\apache-maven-3.9*\*\*\bin\mvn.cmd" |
-                Select-Object -First 1 -ExpandProperty FullName
-            if (!$Maven) { throw 'Maven 3.9+ required. Specify -Maven with the path to mvn.cmd.' }
-        }
-        Invoke-CheckedCommand $Maven -B -ntp -f server/pom.xml clean package
-        $jar = Get-Item server/game-server/target/game-server-*.jar
+        $target = 'x86_64-unknown-linux-musl'
+        $env:CARGO_TARGET_X86_64_UNKNOWN_LINUX_MUSL_LINKER = 'rust-lld'
+        Invoke-CheckedCommand cargo.exe test --locked --manifest-path server/Cargo.toml
+        Invoke-CheckedCommand cargo.exe build --locked --release --target $target --manifest-path server/Cargo.toml --target-dir server/target
         New-Item -ItemType Directory -Path "$build\app" | Out-Null
-        Copy-Item $jar.FullName "$build\app\game-server.jar"
+        Copy-Item "server\target\$target\release\sandaha-server" "$build\app\sandaha-server"
+        Copy-Item deploy/sandaha.service $build
     }
     if ($Part -ne 'Backend') {
         Invoke-CheckedCommand npm.cmd --prefix web-client ci --no-audit --no-fund
@@ -52,14 +48,16 @@ try {
     "source=$commit part=$Part" | Set-Content -Path "$build\version.txt" -Encoding Ascii
     $archive = "$build.tar.gz"
     Invoke-CheckedCommand tar.exe -czf $archive -C $build .
+    if ($BuildOnly) { Write-Output "Local archive $archive"; return }
     $hash = (Get-FileHash -LiteralPath $archive -Algorithm SHA256).Hash.ToLowerInvariant()
     Invoke-CheckedCommand ssh.exe @sshOptions $Server "mkdir -p /opt/sandaha/releases && mkdir $remote"
     Invoke-CheckedCommand scp.exe @sshOptions $archive "${Server}:$remote/package.tar.gz"
     $cmd = "cd $remote && echo '$hash  package.tar.gz' | sha256sum -c - && umask 022 && tar --no-same-owner --no-same-permissions -xzf package.tar.gz && rm package.tar.gz"
+    if ($Part -ne 'Frontend') { $cmd += " && chmod 755 app/sandaha-server" }
     if (!$StageOnly) { $cmd += " && bash release.sh $Part" }
     Invoke-CheckedCommand ssh.exe @sshOptions $Server $cmd
     Write-Output "Release directory $remote"
 } finally {
-    $env:JAVA_HOME = $oldJava
+    $env:CARGO_TARGET_X86_64_UNKNOWN_LINUX_MUSL_LINKER = $oldLinker
     Pop-Location
 }

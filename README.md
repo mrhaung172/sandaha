@@ -1,6 +1,6 @@
 # 湖湘牌局 · 三打哈与跑胡子
 
-支持四人三打哈和四人跑胡子，共用大厅、房间、托管、断线恢复和本房积分。后端使用 Java 21、Spring Boot 3 和 PostgreSQL，前端使用 React、PixiJS 8、TypeScript 和 Vite。三打哈的开发方案见 [技术方案](./三打哈棋牌游戏技术方案.md)。
+支持四人三打哈和四人跑胡子，共用大厅、房间、托管、断线恢复和本房积分。后端使用 Rust、Axum、Tokio 和 PostgreSQL，前端使用 React、PixiJS 8、TypeScript 和 Vite。三打哈的早期规则设计见 [历史技术方案](./三打哈棋牌游戏技术方案.md)。
 
 ## 四人跑胡子
 
@@ -45,11 +45,17 @@
 sandaha/
 ├─ 三打哈棋牌游戏技术方案.md     # 设计文档（v3.7）
 ├─ deploy/                        # 发布、回滚、迁移脚本和服务器配置
-├─ server/                        # Maven 多模块（JDK 21）
-│  ├─ game-common/                # 纯 Java 规则内核：牌/牌型/跟牌生成/甩牌/抠底/结算/状态机 + 单元测试
-│  └─ game-server/                # Spring Boot + WebSocket：房间 Actor、L1 AI、异步落库、恢复、协议
-│     ├─ src/main/resources/application.yml   # 端口 8090、PostgreSQL、持久化与恢复配置
-│     └─ src/main/resources/schema.sql        # PostgreSQL 建表和索引
+├─ server/                        # Rust 服务 sandaha-server
+│  ├─ Cargo.toml / Cargo.lock      # 构建和依赖版本
+│  ├─ schema.sql                   # PostgreSQL 建表和索引，编译时嵌入服务
+│  ├─ src/
+│  │  ├─ main.rs / http.rs / ws.rs # 启动、门禁、登录、连接和消息投递
+│  │  ├─ ws/rooms.rs / ws/metrics.rs # 房号索引、定时调度与运行指标
+│  │  ├─ room.rs                   # 房间生命周期、托管、计时和私有视图
+│  │  ├─ game.rs / cards.rs        # 牌局、三打哈规则和 AI
+│  │  ├─ paohuzi.rs                # 跑胡子规则和 AI
+│  │  └─ db.rs / settle.sql / scores.sql # 事件、快照、恢复、结算和战绩查询
+│  └─ tests/                       # HTTP、WebSocket 和重启集成测试
 └─ web-client/                    # React 19 + PixiJS 8 + TypeScript
    ├─ src/
    │  ├─ main.tsx / App.tsx          # H5 入口、微信引导、访问验证与页面切换
@@ -91,10 +97,10 @@ flowchart TD
 
 ## 环境要求
 
-- JDK 21、Maven 3.9+
+- Rust stable（2024 edition）和 Cargo
 - Node.js 20+（推荐 22）
-- PostgreSQL 16，UTF-8，支持 ICU 排序规则。应用首次启动时执行 [schema.sql](server/game-server/src/main/resources/schema.sql)，创建 14 张表、索引和用户名排序规则。
-- 默认连接 `jdbc:postgresql://127.0.0.1:5432/sandaha_game?reWriteBatchedInserts=true`，默认用户 `sandaha`。通过 `DB_URL`、`DB_USER` 和 `DB_PASSWORD` 配置连接。不要将生产密码写入仓库。
+- PostgreSQL 16，UTF-8，支持 ICU 排序规则。应用启动时执行 [schema.sql](server/schema.sql)，创建缺少的表、索引和用户名排序规则。
+- 默认连接 `postgresql://127.0.0.1:5432/sandaha_game`，默认用户 `sandaha`。通过 `DB_URL`、`DB_USER` 和 `DB_PASSWORD` 配置本机数据库。已有部署可沿用原来的 `jdbc:postgresql://` 地址和 `reWriteBatchedInserts` 参数。保留相同的 `AUTH_SECRET` 可延续登录和门禁 Cookie，未配置时重启即失效。
 
 ## 部署
 
@@ -117,12 +123,11 @@ PowerShell 中在启动后端的终端设置密码。
 $env:DB_PASSWORD = (Get-Credential -UserName sandaha -Message 'PostgreSQL').GetNetworkCredential().Password
 ```
 
-> 本机 8080 被其他服务占用，后端使用 8090；`web-client/vite.config.ts` 已代理到 8090。
+默认监听 `127.0.0.1:8090`，支持 `SERVER_ADDRESS` 和 `SERVER_PORT`。前端 Vite 已代理到 8090。
 
 ```bash
 cd server
-mvn -pl game-server -am -DskipTests package
-java -jar game-server/target/game-server-0.1.0.jar
+cargo run --locked
 # 未验证访问密码时查看 /api/v1/gate/status，通过门禁后可请求 /api/v1/health
 ```
 
@@ -152,20 +157,50 @@ npm run build
 在仓库根目录启动后端规则测试。
 
 ```bash
-cd server
-mvn -pl game-common -am test
+cargo test --locked --manifest-path server/Cargo.toml
 ```
 
-覆盖：发牌/牌型（含 6677 非法、无主 7777 非拖拉机）、跟牌结构降级、毙/垫/甩牌最大性与拒绝重选、叫分与 7 张常主强制叫分、抠底倍数（甩牌固定 ×1）、结算六档边界、零和校验、投降，以及 40 局 4 机器人随机自对弈整局校验。
+测试覆盖叫分、跟牌、甩牌拒绝、抠底、六档结算、吃比、偎牌遮挡、点炮、房主转移、托管和连续对局。自动对弈包括 80 局三打哈和 160 局跑胡子，途中保存并恢复状态。
 
-PostgreSQL 集成测试会写入测试数据，使用独立的 `sandaha_check` 数据库。以该库所有者的 `DB_USER` 和 `DB_PASSWORD` 运行以下命令。未提供测试地址时，仅跳过这项集成测试。
+集成测试使用 Python 3.10+ 和 `websockets==13.1`。**会创建用户并写入牌局、战绩和快照**，请使用独立的 `sandaha_check` 测试库及其所有者的 `DB_USER`、`DB_PASSWORD`。在仓库根目录运行，测试脚本会自行启动和停止调试版服务。
 
 ```powershell
-# 在仓库根目录执行
-$env:SANDAHA_TEST_DB_URL = 'jdbc:postgresql://127.0.0.1:5432/sandaha_check?reWriteBatchedInserts=true'
-mvn -f server/pom.xml clean verify
-Remove-Item Env:SANDAHA_TEST_DB_URL
+cargo build --locked --manifest-path server/Cargo.toml
+$env:SANDAHA_TEST_DB_URL = 'postgresql://127.0.0.1:5432/sandaha_check'
+$env:SERVER_PORT = '18091'
+$env:GATE_PASSWORD = [guid]::NewGuid().ToString()
+$env:AUTH_SECRET = [guid]::NewGuid().ToString()
+python server/tests/restart.py
 ```
+
+### 恢复验证与性能基准
+
+下列两项测试需要上面配置的独立测试库，会写入牌局和战绩，默认跳过。建议在空闲的 PostgreSQL 实例上单独运行。
+
+```powershell
+cargo test --release --locked --manifest-path server/Cargo.toml db::tests -- --ignored --test-threads=1
+cargo test --release --locked --manifest-path server/Cargo.toml room_throughput -- --ignored --nocapture
+```
+
+第一项在两种玩法每次操作后从数据库恢复房间，核对牌局、座位、事件序号和最终战绩，并模拟一条玩家记录写入失败，确认整次结算回滚。第二项使用固定牌序，4 个 Tokio 工作线程并发处理 8 桌三打哈和 8 桌跑胡子，每桌模拟 4 名在线托管玩家。跳过思考等待时间，计时包括决策、规则、数据库提交、消息编码和入队，不含实际网络传输或浏览器绘制。
+
+第 0 轮预热，后 3 轮报告每秒操作数、P50 和 P95 延迟（微秒）及每次操作产生的 PostgreSQL 预写日志字节数。日志增量来自整个数据库实例，并发写入和检查点会影响结果。比较不同版本时先核对操作数和消息数。
+
+### WebSocket 并发与规则计算
+
+[本地压测脚本](server/tests/ws_load.py) 使用 Python 3.10+、`websockets==13.1` 和 `psutil`。请先配置上面的 `SANDAHA_TEST_DB_URL` 及测试账号。**脚本会写入测试用户、房间和战绩。** 它只连接自己启动的本机 Release 进程，使用随机端口和临时密钥。使用空闲测试库，比较不同版本时保持初始数据量、压测进程数和连接数一致。
+
+```powershell
+cargo build --release --locked --manifest-path server/Cargo.toml
+python server/tests/ws_load.py --tables 256 --workers 4 --waves 6
+python server/tests/ws_load.py --game paohuzi --tables 32 --seconds 10
+python server/tests/ws_load.py --game paohuzi --tables 32 --seconds 10 --delta
+cargo test --release --locked --manifest-path server/Cargo.toml rules_workload -- --ignored --nocapture
+```
+
+每桌四个真实连接，桌数需能被压测进程数整除。先通过 HTTP 门禁、登录并加入房间，随后并发发送心跳和快照请求。三打哈场景循环执行开局、叫分、投降结算和下一局确认，打满 8 局。跑胡子场景让四名玩家开启托管，对比每座位收到的局内更新字节数。延迟从发出请求计到客户端收到对应回复，含本机网络和客户端调度。CPU 为服务进程平均使用的逻辑核数，RSS 每 50 毫秒采样，不含压测进程和 PostgreSQL。使用 `--binary` 可选择另一份本机程序。
+
+规则基准固定每种玩法 1,000 局，计时包含托管选择和规则执行，不依赖数据库。同一工具链下可以比较动作数量和结果指纹，核对规则优化前后的出牌和结算。
 
 ## 已实现功能
 
@@ -178,9 +213,11 @@ Remove-Item Env:SANDAHA_TEST_DB_URL
 - **开房和匹配**支持底注 1、5、10，局数 8、16、32（默认 8 局）。快速开始按玩法、底注、局数和跑胡子红黑设置匹配。多人房满 4 位真人在线并准备后由房主开局，只有人机练习会安排 3 个 AI。
 - **连续对局**每局小结显示 8 秒，所有在线真人点击「下一局」后立即发牌，否则倒计时结束自动发牌。人机练习只需自己确认。局间房间状态为 `SETTLING`，保留已结算的分数和下一局开始时间。起叫座位或庄家按玩法规则确定。打满后房间进入 `FINISHED`，展示总分榜并可查看末局详情。每局战绩写入 `t_game_record`、`t_room_score_history`，积分按房间累加，不修改个人账户余额。
 - **玩家登录与战绩查询**：进入游戏前需输入用户名登录（无需密码，用户名暂不做格式限制；不存在则自动建号）；登录状态由服务端下发 HttpOnly Cookie `sd_token`，有效期 1 年，WebSocket 握手与 REST 接口均支持 Cookie 鉴权；大厅展示当前玩家，提供“我的战绩”弹窗按房间汇总/展开每局分数变化（`GET /api/v1/users/me/room-scores`，可按房间号筛选）及“退出登录”。
-- **全站访问密码门禁**：首次访问必须先输入访问密码（默认 `9527666`，可通过配置 `app.sandaha.gate.password` / 环境变量 `GATE_PASSWORD` 修改），并点击“确认真人”（一次性挑战 + 按压时长校验 + 按 IP 失败限速，防机器人扫描/爆破）；通过后下发 HttpOnly Cookie `sd_gate` 保持 1 年。未通过前，除 `/api/v1/gate/*` 外所有 REST 接口与 `/ws` WebSocket 握手均返回 403，前端也只展示访问验证页；已通过浏览器再次打开自动跳过验证。
-- **异步落 PostgreSQL**：有界 `PersistQueue` + 单写线程按 50ms / 100 条批量写 `t_game_event` 与 `t_room_state`（gzip 快照），关键节点等待刷盘；结算幂等写 `t_game_record`（房间积分保存在快照座位中）。
-- **重启恢复**：启动时从 `t_room_state` 恢复 PLAYING/FINISHED 房间并继续倒计时；恢复完成前拒绝登录；客户端重连自动携带 `resumeRoomId` 并拉取快照。
+- **全站门禁**使用 `GATE_PASSWORD`（本地默认 `9527666`）、一次性挑战、按压时长校验和按 IP 失败限速。通过后下发有效期一年的 HttpOnly Cookie `sd_gate`。未通过时，除门禁接口外的请求和 WebSocket 握手返回 403。部署时请设置独立的访问密码。
+- **房间调度**按房号或 ID 索引，候场列表按创建时间倒序返回。每桌只登记最近一次需要执行的定时操作，在线真人回合的提醒倒计时不会触发代打。广播共用一份编码结果，手牌、可选动作等私有消息按座位投递。
+- **PostgreSQL 持久化**按房间串行处理操作。每次操作的事件一起提交，成功后再广播。发牌、确定庄家、定主、扣底、房主交接、结算和终止时保存 gzip 快照，局内事件序号每跨过 16 的倍数也会保存。结算事件、快照、四家战绩和个人积分在同一事务中写入。
+- **跑胡子同步**在 WebSocket 登录时通过 `phzDelta: true` 协商。开局、重连、主动查询和结算返回完整快照 `2040`。局内 `2041` 按步号更新操作与倒计时，手牌、手牌数量、明牌和弃牌只发送改变的字段。客户端发现步号不连续时通过 `1009` 重新获取快照。未声明支持的客户端继续接收 `2040`。
+- **重启恢复**在监听端口前批量读取 PLAYING、SETTLING 以及最近一小时更新过的 FINISHED 快照和待重放事件。更早的完赛房间及战绩仍保留在数据库中。`t_room_state.event_seq` 表示快照已包含的最后一条事件，后续事件按序号重放。备份和迁移时需一起保留 `t_room_state` 和 `t_game_event`。进行中的牌局等待首位玩家携带 `resumeRoomId` 重连，5 分钟内无人返回则终止。
 - **手机牌桌横屏**。登录、大厅和等待房间跟随设备方向。手机进入三打哈或跑胡子牌桌后尝试锁定横屏，浏览器不支持或拒绝锁定时，页面自行旋转牌桌和结算弹窗。退出或暂离牌桌后解除方向锁定。桌面窗口仍按原来的宽高布局。
 - **牌桌**由 PixiJS 绘制桌面、头像、牌墩、手牌、出牌、弃牌和动作动画，优先使用 WebGL，也可使用 Canvas 渲染。React 管理操作条、倒计时、房间菜单、记牌器和结算弹窗。
 

@@ -183,7 +183,7 @@ try {
     await p.getByText('吃', { exact: true }).click()
     assert.equal(await p.evaluate(() => sent.at(-1).data.choice), 0)
     if (!mobile) {
-      // 跑胡子以快照推进。只有本局新落定的动作报一次，包括结算时的胡。
+      // 在完整快照和增量之间切换，确认跳步会请求恢复，每个动作只报一次。
       await p.route('**/api/v1/**', route => route.fulfill({ json: { passed: true } }))
       const clips = await p.evaluate(async () => {
         const { store } = await import('/src/stores/game.ts')
@@ -200,7 +200,10 @@ try {
           ...snapshot, paohuzi: { ...g.paohuzi, step, lastAction }, ...extra
         })
         step(12, '碰')
-        step(13, '吃')
+        receive(2041, { gameId: g.gameId, turnSeat: 1, deadline: 123, paohuzi: { step: 13, lastAction: '吃' } })
+        if (g.paohuzi.step !== 13 || g.turnSeat !== 1 || store.playPending) throw Error('增量未生效')
+        receive(2041, { gameId: g.gameId, turnSeat: 3, paohuzi: { step: 15, lastAction: '碰' } })
+        if (sent.at(-1).cmd !== 1009 || g.paohuzi.step !== 13) throw Error('跳步未请求快照')
         step(13, '吃')
         step(14, '过')
         ws.onStatusCb('disconnected')

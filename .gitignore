@@ -1,5 +1,6 @@
 # build
 server/**/target/
+server/tests/__pycache__/
 web-client/node_modules/
 web-client/dist/
 
