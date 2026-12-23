@@ -65,41 +65,6 @@ impl Trump {
         self.weight(c) + 18 * i32::from(self.group(c) == 0) + points(c) * 4
     }
 
-    fn throw_max(self, cards: &[i32], others: impl Iterator<Item = impl AsRef<[i32]>>) -> bool {
-        let mut top = [-1; 22];
-        for hand in others {
-            let h = hand.as_ref();
-            let mut paired = [false; 15];
-            for &c in h.iter().filter(|&&c| self.group(c) == 0) {
-                let l = self.level(c);
-                top[1] = top[1].max(l);
-                paired[l as usize] |= h.contains(&(c ^ 1));
-            }
-            let mut run = 0;
-            for (l, pair) in paired.into_iter().enumerate() {
-                run = if pair { run + 1 } else { 0 };
-                for k in 1..=run {
-                    top[2 * k] = top[2 * k].max(l as i32);
-                }
-            }
-        }
-        let mut pairs = [false; 15];
-        for &c in cards {
-            let l = self.level(c);
-            if !cards.contains(&(c ^ 1)) {
-                if top[1] > l {
-                    return false;
-                }
-            } else if c % 2 == 0 {
-                if pairs[l as usize] && top[2] > l {
-                    return false;
-                }
-                pairs[l as usize] = true;
-            }
-        }
-        runs(&pairs).all(|(end, len)| top[2 * len] <= end as i32)
-    }
-
     fn pattern(self, cards: &[i32]) -> Pattern {
         let mut paired = [false; 15];
         let mut levels_desc = vec![];
@@ -387,13 +352,16 @@ impl Game {
                 return Err((30008, "所出的牌必须属于同一门"));
             }
             let p = ctx.pattern(&cards);
-            if p.is_throw && g != 0 {
-                return Err((30010, "仅主牌可以甩牌"));
-            }
-            if p.is_throw
-                && !ctx.throw_max(&cards, (0..4).filter(|&i| i != s).map(|i| &self.hands[i]))
-            {
-                return Err((30010, "甩牌不成立，请重新选牌"));
+            if p.is_throw {
+                if g != 0 {
+                    return Err((30010, "仅主牌可以甩牌"));
+                }
+                // 只看公开的报副记录，不比较闲家手牌，避免通过反复试甩探牌。
+                if s as i32 != self.dealer_seat
+                    || !(0..4).all(|seat| seat == s || self.baofu_seats().any(|i| i == seat))
+                {
+                    return Err((30010, "三家报副后庄家才能甩主"));
+                }
             }
             Some(p)
         };

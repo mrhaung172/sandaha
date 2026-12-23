@@ -86,6 +86,40 @@ try {
     await p.keyboard.press('Enter')
     assert.equal(await p.evaluate(() => sent.at(-1).cmd), 1103)
 
+    // 不能试甩探牌，选拖拉机的中间步骤仍可继续点牌。
+    await load('playing')
+    await p.evaluate(async () => {
+      const { store } = await import('/src/stores/game.ts')
+      window.gameStore = store
+      store.game.hand = [22, 23, 24, 25, 0, 2]
+      store.game.baofuSeats = [1, 2]
+      store.ui.selected = [22, 24]
+    })
+    const play = p.locator('button.play-btn')
+    await p.getByText('三家报副后庄家才能甩主').waitFor()
+    assert.ok(await play.isDisabled())
+    await p.locator('.game-board').focus()
+    await p.keyboard.press('Enter')
+    assert.deepEqual(await p.evaluate(() => sent), [])
+    await p.evaluate(() => {
+      gameStore.toggleCard(23)
+      gameStore.toggleCard(25)
+    })
+    assert.ok(await play.isEnabled())
+    await p.evaluate(() => {
+      gameStore.ui.selected = [22, 24]
+      gameStore.game.dealerSeat = 1
+      gameStore.game.baofuSeats = [0, 2, 3]
+    })
+    assert.ok(await play.isDisabled())
+    await p.evaluate(() => {
+      gameStore.game.dealerSeat = 0
+      gameStore.game.baofuSeats = [3, 1, 2]
+    })
+    await p.getByText('甩主', { exact: true }).waitFor()
+    await play.click()
+    assert.deepEqual(await p.evaluate(() => sent), [{ cmd: 1104, data: { cardIds: [22, 24] } }])
+
     await load('follow')
     // 庄家同时看到八张底牌和多轮记录。记牌器必须在画布之外，展开时仍可选牌。
     const tracker = p.locator('.tracker')
@@ -153,7 +187,6 @@ try {
     assert.equal(await p.evaluate(() => sent.filter((c) => c.cmd === 1104).length), 1)
 
     // 报副随出牌广播，换轮和重连保留座位标记，新局清除。快照不补播。
-    await p.route('**/api/v1/**', route => route.fulfill({ json: { passed: true } }))
     const reports = await p.evaluate(async () => {
       const { store } = await import('/src/stores/game.ts')
       const { ws } = await import('/src/api/ws.ts')

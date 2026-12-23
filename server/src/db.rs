@@ -58,12 +58,12 @@ pub async fn connect(raw: &str) -> Result<Pool> {
         '{"profileId":"hunan_standard","displayName":"湖南标准","version":1,
           "bid":{"start":80,"step":5,"min":5,"rounds":1,"forceBidWhenManyTrump":{"enabled":true,"trumpCount":7,"maxBid":70}},
           "trump":{"allowNoTrump":true,"noTrumpOrder":"JOKER_7_2"},
-          "throwRule":{"onlyTrump":true,"failPolicy":"REJECT"},
+          "throwRule":{"onlyTrump":true,"dealerOnly":true,"requireAllBaofu":true,"failPolicy":"REJECT"},
           "undercut":{"requireTrump":true,"single":1,"pair":2,"tractorPerPair":2,"throw":1},
           "settleTable":"standard_v1","baseStake":10}')
         ON CONFLICT (profile_id,version) DO UPDATE SET json_body=jsonb_set(t_rule_profile.json_body,
-        '{throwRule,failPolicy}',excluded.json_body #> '{throwRule,failPolicy}')
-        WHERE t_rule_profile.json_body #>> '{throwRule,failPolicy}'='DOWNGRADE_MIN_UNIT'"#).await?;
+          '{throwRule}',coalesce(t_rule_profile.json_body->'throwRule','{}'::jsonb) || (excluded.json_body->'throwRule'))
+        WHERE NOT t_rule_profile.json_body @> jsonb_build_object('throwRule',excluded.json_body->'throwRule')"#).await?;
     Ok(pool)
 }
 #[derive(Serialize)]

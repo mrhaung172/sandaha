@@ -203,7 +203,6 @@ function createGameStore() {
     gateChallenge: null as { id: string; issuedAt: number } | null,
     pausedRoom: loadPausedRoom(),
     playPending: false,
-    rejectedThrow: [] as number[],
     room, game, ui,
     get sortedHand() { return sortHand(game.hand, game.trump) },
     get isDealer() { return game.dealerSeat === room.yourSeat },
@@ -211,14 +210,11 @@ function createGameStore() {
     get canPlay() { return this.myTurn && !game.paohuzi?.autoDraw && !game.paohuzi?.autoAction && game.trustee[room.yourSeat] !== 1 },
     get play() { return playOptions(
       game.hand, ui.selected, game.trump, game.leadGroup, game.mustPlayCount,
-      game.currentTrick[0]?.pattern?.tractorLengths ?? [], game.selectable
+      game.currentTrick[0]?.pattern?.tractorLengths ?? [], game.selectable,
+      this.isDealer && [0, 1, 2, 3].every(seat => seat === room.yourSeat || game.baofuSeats.includes(seat))
     ) },
-    get throwRejected() {
-      return this.rejectedThrow.length > 0 && this.rejectedThrow.length === ui.selected.length &&
-        this.rejectedThrow.every(id => ui.selected.includes(id))
-    },
     get canSubmit() {
-      return this.canPlay && this.wsStatus === 'open' && !this.playPending && !this.throwRejected && this.play.canSubmit
+      return this.canPlay && this.wsStatus === 'open' && !this.playPending && this.play.canSubmit
     },
     get canCallBig() {
       return room.gameType === 'sandaha' && game.phase === 'PLAYING' && !this.isDealer &&
@@ -547,7 +543,6 @@ function createGameStore() {
     sfx.stopVoice()
     paohuziStep = -1
     state.playPending = false
-    state.rejectedThrow = []
     game.bigCalls = []
     game.baofuSeats = []
     game.paohuzi = null
@@ -879,7 +874,6 @@ function createGameStore() {
       }
       case 2020: { // PLAY_TURN
         state.playPending = false
-        state.rejectedThrow = []
         game.phase = 'PLAYING'
         game.turnSeat = data.seat
         if (data.trickNo) game.trickNo = data.trickNo
@@ -1052,12 +1046,6 @@ function createGameStore() {
         break
       }
       case 9001: { // ERROR
-        if (data.code === 30010 && state.playPending) {
-          state.playPending = false
-          state.rejectedThrow = [...ui.selected]
-          sfx.play('error')
-          break
-        }
         state.playPending = false
         const msg = data.msg || '操作失败'
         toast(msg, 'error', 2600)
@@ -1123,7 +1111,6 @@ function createGameStore() {
 
   function applySnapshot(data: any) {
     state.playPending = false
-    state.rejectedThrow = []
     applyRoomState(data)
     if (!data.phase) {
       // 等待中的房间快照（对局尚未开始）：停留在房间等待页

@@ -6,15 +6,22 @@ import { playOptions } from '../src/games/sandaha/play.ts'
 const spades = [0, 1, 2, 3, 4, 5, 6, 7]
 const hearts = [22, 23, 24, 25]
 
-test('首出须同门，副牌能出单、对、连对，只有主牌能甩', () => {
-  const lead = selected => playOptions([...spades, ...hearts], selected, 'HEART', -1, 0, [], null)
+test('首出须同门，未获甩主资格时仍可正常出单张、对子和拖拉机', () => {
+  const lead = (selected, canThrow = false) => playOptions([...spades, ...hearts], selected, 'HEART', -1, 0, [], null, canThrow)
   assert.equal(lead([]).canSubmit, false)
   assert.equal(lead([0]).canSubmit, true)
   assert.equal(lead([0, 1]).canSubmit, true)
   assert.equal(lead([2, 3, 4, 5]).canSubmit, true)
   assert.equal(lead([0, 1, 4, 5]).canSubmit, false)
   assert.equal(lead([0, 22]).canSubmit, false)
-  assert.equal(lead([22, 24]).canSubmit, true)
+  assert.equal(lead([22, 24]).canSubmit, false)
+  assert.equal(lead([22, 23, 24]).canSubmit, false)
+  assert.ok(lead([22, 23, 24]).allowed.includes(25))
+  assert.equal(lead(hearts).canSubmit, true)
+  assert.equal(lead([22, 24], true).canSubmit, true)
+  assert.equal(lead([22, 23, 24], true).status, '甩主')
+  assert.equal(lead([0, 1, 4, 5], true).canSubmit, false)
+  assert.equal(lead([0, 22], true).canSubmit, false)
 })
 
 test('跟对子时，不能从两对中各选一张，提示补齐已选的一对', () => {

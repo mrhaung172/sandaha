@@ -105,6 +105,94 @@ fn bid_bury_and_surrender() {
     assert_eq!(g.settlement.unwrap().per_seat_delta, [10, -30, 10, 10]);
 }
 #[test]
+fn throw_does_not_reveal_whether_defenders_hold_a_higher_pair() {
+    let mut room = full_room("sandaha", 8);
+    let g = &mut room.game;
+    g.phase = Phase::Playing;
+    g.trump = Some("NONE".into());
+    g.turn_seat = 0;
+    g.dealer_seat = 0;
+    g.leader_seat = 0;
+    g.hands = [
+        vec![42, 43, 90, 22],
+        vec![88, 89, 45, 46],
+        vec![23, 24, 25, 26],
+        vec![60, 61, 62, 63],
+    ];
+    // 庄家用一对七加大王试小王对。只把两张小王从一家手里分到两家。
+    let mut split = room.clone();
+    split.game.hands[1][1] = 23;
+    split.game.hands[2][0] = 89;
+    let original = room.snapshot(0);
+    for r in [&mut room, &mut split] {
+        assert_eq!(r.snapshot(0), original);
+        let mut out = Changes::default();
+        for cards in [vec![42, 43, 90], vec![90, 42], vec![90, 43, 42]] {
+            let result = r.command(1, 1104, &json!({"cardIds":cards}), &mut out);
+            assert_eq!(result.unwrap_err(), (30010, "三家报副后庄家才能甩主"));
+            assert!(out.messages.is_empty() && out.events.is_empty());
+            assert_eq!(r.snapshot(0), original);
+        }
+        r.command(1, 1104, &json!({"cardIds":[42,43]}), &mut out)
+            .unwrap();
+        assert_eq!(r.game.current_trick[0].card_ids, [42, 43]);
+    }
+}
+
+#[test]
+fn only_dealer_may_throw_trumps_after_all_three_reports() {
+    let mut g = Game::deal(2, 1, 5, 10, None);
+    g.phase = Phase::Playing;
+    g.trump = Some("SPADE".into());
+    g.dealer_seat = 2;
+    g.leader_seat = 2;
+    g.turn_seat = 2;
+    g.trick_no = 1;
+    g.bid_score = 80;
+    g.hands = [
+        vec![23, 25, 27, 29, 31],
+        vec![44, 45, 46, 47, 48],
+        vec![90, 0, 3, 22, 24],
+        vec![66, 67, 68, 69, 70],
+    ];
+    // 三家实际都无主，但尚未公开报副，不能提前甩。
+    assert_eq!(g.play(2, vec![0, 3]).unwrap_err().0, 30010);
+    g.play(2, vec![90]).unwrap();
+    for (s, card) in [(3, 66), (0, 23), (1, 44)] {
+        g.play(s, vec![card]).unwrap();
+    }
+    assert_eq!(g.baofu_seats().collect::<Vec<_>>(), [3, 0, 1]);
+    assert_eq!(g.play(2, vec![22, 24]).unwrap_err().0, 30010);
+    g.play(2, vec![0, 3]).unwrap();
+    assert!(g.current_trick[0].pattern.as_ref().unwrap().is_throw);
+    g.play(3, vec![67, 68]).unwrap();
+    g.play(0, vec![25, 27]).unwrap();
+    g.play(1, vec![45, 46]).unwrap();
+    assert_eq!(g.history.last().unwrap().winner_seat, 2);
+}
+
+#[test]
+fn defender_cannot_throw_even_unbeatable_trumps() {
+    let mut g = Game::deal(0, 1, 5, 10, None);
+    g.phase = Phase::Playing;
+    g.trump = Some("HEART".into());
+    g.dealer_seat = 0;
+    g.turn_seat = 1;
+    g.hands = [
+        vec![0, 1, 2, 3],
+        vec![88, 89, 90, 91],
+        vec![44, 45, 46, 47],
+        vec![66, 67, 68, 69],
+    ];
+    assert_eq!(g.play(1, vec![90, 91, 88]).unwrap_err().0, 30010);
+    g.play(1, vec![88, 89, 90, 91]).unwrap();
+    assert_eq!(
+        g.current_trick[0].pattern.as_ref().unwrap().tractor_pairs,
+        2
+    );
+}
+
+#[test]
 fn invalid_throw_follow_and_trump_kill() {
     let mut g = Game::deal(0, 1, 1, 10, None);
     g.phase = Phase::Playing;
@@ -268,6 +356,7 @@ fn dealer_draws_trumps_and_each_defender_reports_once() {
     let mut restored: Room =
         serde_json::from_reader(flate2::read::GzDecoder::new(&bytes[..])).unwrap();
     assert_eq!(restored.snapshot(0)["baofuSeats"], json!([1, 3]));
+    assert_eq!(restored.game.play(0, vec![2, 4]).unwrap_err().0, 30010);
     assert_eq!(
         restored.snapshot(0)["history"][0]["plays"][3]["baofu"],
         true

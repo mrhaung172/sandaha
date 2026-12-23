@@ -178,7 +178,7 @@ export const Actions = observer(function Actions({ session: s }: { session: Sess
       </>
     )
   } else if (store.canPlay) {
-    title = store.throwRejected ? '甩牌失败，请重选' : store.play.status
+    title = store.play.status
     controls = (
       <>
         <button

@@ -33,7 +33,8 @@ function trumpCover(trumps: number[], need: number, trump: string | null) {
 
 export function playOptions(
   hand: number[], selected: number[], trump: string | null,
-  leadGroup: number, need: number, leadTractors: number[], selectable: number[] | null
+  leadGroup: number, need: number, leadTractors: number[], selectable: number[] | null,
+  canThrowTrump = false
 ) {
   const group = (id: number) => cardGroup(id, trump)
   const cost = (id: number) => (group(id) === 0 ? 1000 : 0) + CARD_BY_ID[id].points * 50 + cardLevel(id, trump)
@@ -49,10 +50,11 @@ export function playOptions(
     const n = selected.length
     const simple = n === 1 || (pairs.length * 2 === n &&
       (pairs.length === 1 || tractorLengths(pairs, trump)[0] === pairs.length))
-    const status = !n || simple ? '首出' : door === 0 ? '甩主' : '副牌不可甩'
+    const status = !n || simple ? '首出'
+      : door !== 0 ? '副牌不可甩' : canThrowTrump ? '甩主' : '三家报副后庄家才能甩主'
     return {
       allowed, status, suggested: pool.slice(0, 1), mandatory,
-      canSubmit: n > 0 && (simple || door === 0) && selected.every(id => allowed.includes(id))
+      canSubmit: n > 0 && (simple || (door === 0 && canThrowTrump)) && selected.every(id => allowed.includes(id))
     }
   }
 

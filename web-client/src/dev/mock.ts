@@ -46,6 +46,8 @@ export function applyMock(scene: string) {
   const realFetch = window.fetch.bind(window)
   window.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
     const url = String(input)
+    if (url.startsWith('/api/v1/gate/status')) return Response.json({ ok: true, passed: true })
+    if (url.startsWith('/api/v1/auth/me')) return Response.json({ ok: true, authenticated: false })
     if (url.startsWith('/api/v1/rooms')) {
       const rooms = [
         { roomId: 'a', roomCode: '512608', baseStake: 1, status: 'WAITING', roundNo: 0, ownerSeat: 0, ownerUserId: 9, owner: '长沙伢子', totalRounds: 8, humans: 2, total: 2, createdAt: 0 },
