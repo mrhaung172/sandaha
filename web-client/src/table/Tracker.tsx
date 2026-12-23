@@ -13,8 +13,9 @@ export const Tracker = observer(function Tracker() {
   for (const p of g.tablePlays) for (const id of p.cardIds) seen.add(id)
   const left = CARDS.filter((c) => !seen.has(c.id))
   return (
-    <aside className="tracker surface">
+    <aside className="tracker surface" id="card-tracker" aria-label="记牌器">
       <div className="tracker-grid">
+        <div className="ts-title">余牌 <em>不含手牌</em></div>
         <div className="tg-row tg-head">
           <span />
           {ranks.map((r) => (
@@ -48,7 +49,6 @@ export const Tracker = observer(function Tracker() {
             )
           })}
         </div>
-        <p className="tracker-note">余牌（不含手牌）</p>
       </div>
       <div className="tracker-side">
         {!!g.myBuried.length && (
@@ -64,7 +64,7 @@ export const Tracker = observer(function Tracker() {
           </div>
         )}
         <div className="ts-title">出牌记录</div>
-        <div className="tracker-history">
+        <div className="tracker-history" role="region" aria-label="出牌记录" tabIndex={0}>
           {!g.historyTricks.length && <div className="tracker-empty">暂无记录</div>}
           {[...g.historyTricks].reverse().map((t) => (
             <div className="th-trick" key={t.trickNo}>

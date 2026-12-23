@@ -9,6 +9,20 @@ const sizes = [
   [1004, 706],
   [1420, 798]
 ]
+test('小屏打开记牌器后，21 张手牌和 29 张扣底牌分行显示，抬起下排牌不盖住上排', () => {
+  for (const n of [21, 29]) {
+    const ids = Array.from({ length: n }, (_, i) => i)
+    const { tiles } = pokerLayout(368, 276, ids, ids.slice(Math.ceil(n / 2)))
+    const first = tiles.filter(t => t.row === 0)
+    const second = tiles.filter(t => t.row === 1)
+    assert.ok(first.length && second.length)
+    assert.ok(first[0].y + first[0].h <= second[0].y)
+    for (const row of [first, second]) {
+      assert.ok(row[1].x - row[0].x >= 14)
+      for (const t of row) assert.equal(hit(tiles, t.x + 6, t.y + t.h / 2), t)
+    }
+  }
+})
 test('29 张扣底牌都能独立命中，左下角留给本人座位', () => {
   const ids = Array.from({ length: 29 }, (_, i) => i)
   for (const [w, h] of sizes) {

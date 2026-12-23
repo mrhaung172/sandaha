@@ -30,17 +30,19 @@ export function pokerLayout(
   const avail = width - reserve - 14
   const fit = (n: number) => Math.floor(avail / (n * 0.78 + 0.22))
   let perRow = ids.length || 1
-  for (let rows = 1; rows <= (portrait ? 4 : short ? 1 : 2); rows++) {
+  // 横屏开记牌器后，单行露出的牌面不足 14px 时改用两行，保留点选区域。
+  const maxRows = portrait ? 4 : short && fit(perRow) >= 18 ? 1 : 2
+  for (let rows = 1; rows <= maxRows; rows++) {
     perRow = Math.ceil((ids.length || 1) / rows)
     if (fit(perRow) >= (portrait ? 40 : 36)) break
   }
   const multi = perRow < ids.length
-  const cap = short ? height * 0.24 : height * (multi ? 0.113 : 0.147)
+  const cap = height * (multi ? 0.113 : short ? 0.24 : 0.147)
   const w = Math.max(24, Math.min(width >= 1500 ? 88 : 80, Math.floor(cap / 1.38), fit(perRow)))
   const h = Math.round(w * 1.38)
   const dx = Math.floor(Math.min(w * 0.78, (avail - w) / Math.max(1, perRow - 1)))
   const rowCount = Math.ceil(ids.length / perRow)
-  const lift = short || multi ? 12 : 18
+  const lift = short && multi ? 7 : short || multi ? 12 : 18
   for (const [i, id] of ids.entries()) {
     const row = Math.floor(i / perRow),
       col = i % perRow

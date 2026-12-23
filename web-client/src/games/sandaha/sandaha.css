@@ -67,27 +67,21 @@
 .trump-btn em { font-style: normal; font-size: 12px; color: #a0781c; }
 
 /* ---------- 记牌器 ---------- */
-.tracker-dock {
-  position: absolute;
-  top: 10px;
-  left: 12px;
-  z-index: 30;
-  max-width: calc(100% - 24px);
-  max-height: calc(100% - 20px);
-  display: flex;
-  animation: riseIn 0.18s ease;
-}
+.sandaha { --tracker-width: clamp(224px, 21cqw, 284px); }
 .tracker {
   display: flex;
+  flex: 0 0 var(--tracker-width);
+  flex-direction: column;
   gap: 12px;
-  padding: 10px 12px;
+  padding: 12px;
   border-radius: var(--r-md);
+  min-width: 0;
   min-height: 0;
-  max-height: 100%;
+  overflow-y: auto;
 }
-.tracker-grid { display: flex; flex-direction: column; gap: 3px; flex: 0 0 auto; }
-.tg-row { display: grid; grid-template-columns: 30px repeat(9, 20px); gap: 3px; align-items: center; }
-.tg-head span { font-size: 10.5px; color: var(--c-muted); text-align: center; font-weight: 700; }
+.tracker-grid { display: flex; flex-direction: column; gap: 3px; }
+.tg-row { display: grid; grid-template-columns: 26px repeat(9, minmax(0, 1fr)); gap: 3px; align-items: center; }
+.tg-head span { font-size: 11px; color: var(--c-muted); text-align: center; font-weight: 700; }
 .tg-suit { font-size: 15px; text-align: center; color: #d7dfe6; }
 .tg-suit.red { color: #ff7b7b; }
 .tg-cell {
@@ -102,37 +96,68 @@
 }
 .tg-cell.red { color: var(--c-card-red); }
 .tg-cell.zero { background: rgba(255, 255, 255, 0.06); color: rgba(255, 255, 255, 0.25); }
-.tg-trumps { grid-template-columns: 30px repeat(4, 1fr); margin-top: 3px; }
+.tg-trumps { grid-template-columns: 26px repeat(4, minmax(0, 1fr)); margin-top: 3px; }
 .tg-trumps .tg-suit { font-size: 11px; color: var(--c-gold-soft); font-weight: 700; }
-.tg-cell.wide { display: flex; justify-content: center; gap: 3px; font-size: 10.5px; padding: 0 4px; }
+.tg-cell.wide { display: flex; justify-content: center; gap: 3px; font-size: 10.5px; white-space: nowrap; }
 .tg-cell.wide b { font-size: 12px; }
-.tracker-note { margin: 4px 0 0; font-size: 10.5px; color: var(--c-muted); }
 
-.tracker-side { display: flex; flex-direction: column; gap: 6px; width: 168px; min-height: 0; }
-.ts-title { font-size: 11.5px; font-weight: 700; color: var(--c-gold-soft); }
-.ts-title em { font-style: normal; color: var(--c-muted); font-weight: 500; margin-left: 4px; }
-.ts-cards { display: flex; flex-wrap: wrap; gap: 2px; }
-.tracker-buried { padding-bottom: 6px; border-bottom: 1px solid var(--c-line-soft); display: flex; flex-direction: column; gap: 4px; }
-.tracker-history { flex: 1; min-height: 0; max-height: 150px; overflow-y: auto; display: flex; flex-direction: column; gap: 6px; scrollbar-width: thin; }
+.tracker-side { display: flex; flex: 1; flex-direction: column; gap: 6px; min-width: 0; min-height: 0; }
+.ts-title { display: flex; align-items: baseline; gap: 6px; font-size: 13px; font-weight: 700; color: var(--c-gold-soft); }
+.ts-title em { font-size: 11px; font-style: normal; color: var(--c-muted); font-weight: 500; }
+.ts-cards { display: flex; flex-wrap: wrap; gap: 2px; min-width: 0; }
+.tracker-buried { padding-block: 8px; border-block: 1px solid var(--c-line-soft); display: flex; flex-direction: column; gap: 6px; }
+.tracker-buried .ts-cards { flex-wrap: nowrap; gap: 4px; }
+.tracker-buried .pcard { flex-shrink: 1; }
+.tracker-history { flex: 1; min-height: 0; overflow-y: auto; }
+.tracker, .tracker-history {
+  overscroll-behavior: contain;
+  scrollbar-width: thin;
+  scrollbar-color: #69958a99 transparent;
+}
 .tracker-empty { font-size: 11.5px; color: var(--c-muted); }
-.th-trick { display: flex; flex-direction: column; gap: 2px; }
-.th-head { display: flex; justify-content: space-between; font-size: 11px; color: var(--c-muted); }
-.th-head em { font-style: normal; color: var(--c-pos); }
+.th-trick { display: flex; flex-direction: column; gap: 3px; }
+.th-trick + .th-trick { border-top: 1px solid var(--c-line-soft); margin-top: 8px; padding-top: 8px; }
+.th-head { display: flex; justify-content: space-between; gap: 6px; font-size: 11px; color: var(--c-muted); white-space: nowrap; }
+.th-head em { font-style: normal; color: var(--c-pos); overflow: hidden; text-overflow: ellipsis; }
 .th-play { display: flex; align-items: center; gap: 6px; padding: 1px 3px; border-radius: 4px; }
 .th-play.win { background: rgba(212, 175, 55, 0.12); }
 .th-seat { width: 40px; flex: 0 0 auto; font-size: 11px; color: #cfd8d3; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 
 /* ---------- 响应式 ---------- */
+@container board (min-width: 901px) and (min-height: 501px) {
+  .sandaha:has(.tracker) .tb-top {
+    grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr) var(--tracker-width);
+    grid-template-areas: "title hud . tools";
+    column-gap: 8px;
+  }
+}
+@container board (max-width: 900px) or (max-height: 500px) {
+  .tracker { flex-basis: clamp(176px, 25cqw, 222px); padding: 6px; gap: 6px; }
+  .tracker-grid, .tg-row { gap: 2px; }
+  .tg-row { grid-template-columns: 23px repeat(9, minmax(0, 1fr)); }
+  .tg-trumps { grid-template-columns: 23px repeat(4, minmax(0, 1fr)); }
+  .tg-cell { height: 16px; font-size: 11px; }
+  .tg-head span, .tg-cell.wide, .tg-trumps .tg-suit { font-size: 10px; }
+  .tg-suit { font-size: 13px; }
+  .tg-cell.wide b, .ts-title { font-size: 11px; }
+  .tracker-buried { padding-block: 4px; gap: 3px; }
+  .tracker-buried .ts-cards { gap: 2px; }
+  .tracker-side { gap: 4px; }
+}
+
 @container board (max-width: 640px) and (orientation: portrait) {
   .sd-hud { width: 100%; justify-content: space-between; padding: 4px 8px; border-radius: var(--r-md); background: rgba(255, 255, 255, 0.04); }
   .sd-progress { flex: 1; max-width: 180px; }
-  .tracker { flex-direction: column; }
-  .tracker-side { width: auto; }
-  .tracker-history { max-height: 120px; }
+  .sandaha .tb-body { flex-direction: column-reverse; }
+  .tracker { flex-direction: row; flex-basis: clamp(148px, 23cqh, 200px); }
+  .tracker-grid { width: 51%; }
   .trump-btn { min-width: 52px; padding: 5px 6px; }
 }
 
 @container board (max-height: 500px) and (orientation: landscape) {
+  /* 矮屏整栏滚动，让玩家能够连续查看历史，不把记录挤到只剩一行。 */
+  .tracker-side, .tracker-history { flex: none; }
+  .tracker-history { overflow: visible; }
   .sd-hud { gap: 10px; padding: 0; }
   .sd-trump { height: 26px; }
   .sd-trump b { font-size: 16px; }
@@ -148,4 +173,14 @@
   .sd-progress { width: 92px; }
   .trump-btn { min-width: 48px; padding-inline: 4px; }
   .action-bar:has(.trump-btn) .ab-text { display: none; }
+}
+
+@container play (max-width: 470px) and (max-height: 470px) {
+  .sandaha .action-bar.mine { padding: 4px 6px; gap: 4px; }
+  .sandaha .ab-status, .sandaha .ab-buttons { gap: 4px; font-size: 12px; }
+  .sandaha .ab-timer { min-width: 32px; padding-inline: 4px; font-size: 12px; }
+  .sandaha .ab-buttons .btn-gold, .sandaha .ab-buttons .btn-ghost { padding-inline: 6px; font-size: 12px; }
+  .sandaha .ab-buttons .btn-gold.play-btn { min-width: 74px; }
+  .sandaha .trump-btn { min-width: 42px; gap: 2px; padding-inline: 3px; }
+  .sandaha .action-bar:has(.trump-btn) .ab-text { display: none; }
 }

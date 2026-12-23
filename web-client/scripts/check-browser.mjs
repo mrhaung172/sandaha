@@ -87,6 +87,29 @@ try {
     assert.equal(await p.evaluate(() => sent.at(-1).cmd), 1103)
 
     await load('follow')
+    // 庄家同时看到八张底牌和多轮记录。记牌器必须在画布之外，展开时仍可选牌。
+    const tracker = p.locator('.tracker')
+    const toggle = p.getByRole('button', { name: '记牌器' })
+    if (!(await tracker.count())) await toggle.click()
+    await p.evaluate(async () => {
+      const { store } = await import('/src/stores/game.ts')
+      store.game.myBuried = [26, 34, 22, 36, 78, 32, 76, 72]
+    })
+    await tracker.locator('.tracker-buried .pcard').nth(7).waitFor()
+    await p.waitForFunction(() => {
+      const board = document.querySelector('.game-board')
+      return board.clientWidth === board.parentElement.clientWidth && board.clientHeight === board.parentElement.clientHeight
+    })
+    const boardBox = await p.locator('.game-board').boundingBox()
+    const panelBox = await tracker.boundingBox()
+    assert.ok(boardBox.x + boardBox.width <= panelBox.x || boardBox.y + boardBox.height <= panelBox.y ||
+      panelBox.y + panelBox.height <= boardBox.y, '记牌器不能覆盖牌桌')
+    assert.ok(await tracker.evaluate(panel => {
+      const history = panel.querySelector('.tracker-history')
+      const area = history.scrollHeight > history.clientHeight ? history : panel
+      area.scrollTop = area.scrollHeight
+      return area.scrollTop > 0 && panel.scrollWidth === panel.clientWidth
+    }), '历史记录可滚动且不横向溢出')
     const played = await p.locator('.sr-board').textContent()
     assert.match(played, /铁牛 钓主·对子/)
     assert.equal(played.match(/钓主/g).length, 1)
@@ -117,6 +140,12 @@ try {
     const pt = await point(allowed, true)
     if (mobile) await p.touchscreen.tap(pt.x, pt.y)
     else await p.mouse.click(pt.x, pt.y)
+    assert.equal(await cards.nth(allowed).getAttribute('aria-pressed'), 'true')
+    assert.equal(await toggle.getAttribute('aria-expanded'), 'true')
+    await toggle.click()
+    await tracker.waitFor({ state: 'detached' })
+    assert.equal(await cards.nth(allowed).getAttribute('aria-pressed'), 'true')
+    await p.locator('.game-board').focus()
     await p.keyboard.press('Space')
     await p.waitForSelector('button.play-btn:enabled')
     await p.keyboard.press('Enter')

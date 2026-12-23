@@ -60,8 +60,7 @@ const Table = observer(function Table() {
   const bar = useRef<HTMLDivElement>(null)
   const [menu, setMenu] = useState(false)
   const [panel, setPanel] = useState<Panel>(null)
-  const wide = screenState.tableWidth >= 1100 && screenState.tableHeight >= 680
-  const [tracker, setTracker] = useState(wide)
+  const [tracker, setTracker] = useState(() => screenState.tableWidth >= 1100 && screenState.tableHeight >= 680)
   const game = gameDef(room.gameType)
   const auto = g.trustee[room.yourSeat] === 1
   const inGame = room.status === 'PLAYING'
@@ -94,11 +93,10 @@ const Table = observer(function Table() {
     function close(e: PointerEvent) {
       const el = e.target as Element
       if (!el.closest('.tb-menu,.tb-menu-btn')) setMenu(false)
-      if (!wide && !el.closest('.tracker-dock,.tracker-btn')) setTracker(false)
     }
     document.addEventListener('pointerdown', close, true)
     return () => document.removeEventListener('pointerdown', close, true)
-  }, [wide])
+  }, [])
   useEffect(() => {
     if (store.ui.resultVisible) open(null)
   }, [store.ui.resultVisible])
@@ -122,9 +120,10 @@ const Table = observer(function Table() {
             </button>
           ) : (
             <button
-              aria-pressed={tracker}
+              aria-expanded={tracker}
+              aria-controls={tracker ? 'card-tracker' : undefined}
               className={'btn-ghost btn-sm tracker-btn' + (tracker ? ' is-on' : '')}
-              onClick={() => setTracker(!tracker)}
+              onClick={() => setTracker(shown => !shown)}
             >
               记牌器
             </button>
@@ -184,16 +183,14 @@ const Table = observer(function Table() {
           </div>
         )}
       </header>
-      <main className="tb-body" ref={root}>
-        <Board session={s} />
-        <div className="tb-action-row" ref={bar} style={{ bottom: s.hand.height }}>
-          <Actions key={g.gameId} session={s} />
-        </div>
-        {!s.words && tracker && (
-          <div className="tracker-dock" style={{ maxHeight: Math.max(80, s.field - 20) }}>
-            <Tracker />
+      <main className="tb-body">
+        <div className="tb-stage" ref={root}>
+          <Board session={s} />
+          <div className="tb-action-row" ref={bar} style={{ bottom: s.hand.height }}>
+            <Actions key={g.gameId} session={s} />
           </div>
-        )}
+        </div>
+        {!s.words && tracker && <Tracker />}
       </main>
       {panel === 'theme' && <Appearance close={() => open(null)} focus={game.id} />}
       {panel === 'scores' && (

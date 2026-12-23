@@ -100,8 +100,9 @@
 .menu-val { position: absolute; right: 10px; top: 50%; transform: translateY(-50%); color: var(--c-gold-soft); font-size: var(--fs-sm); }
 .menu-item.exit { color: #ffb4b4; border-top: 1px solid var(--c-line-soft); border-radius: 0 0 var(--r-sm) var(--r-sm); margin-top: 4px; }
 
-/* Pixi 场景铺满游戏区。操作按钮和键盘焦点与场景共用本地坐标。 */
-.tb-body { position: relative; flex: 1; min-height: 0; margin: 0 10px 10px; }
+/* 记牌器单独占位。画布、操作按钮和键盘焦点都按剩余的牌桌区域布局。 */
+.tb-body { display: flex; flex: 1; min-height: 0; gap: 8px; margin: 0 10px 10px; }
+.tb-stage { position: relative; flex: 1; min-width: 0; min-height: 0; overflow: hidden; container: play / size; }
 .game-board { position: absolute; inset: 0; display: block; touch-action: none; outline: none; }
 .board-loading { position: absolute; inset: 0; display: flex; gap: 12px; justify-content: center; align-items: center; z-index: 40; background: var(--tb-shell-bg); }
 .tb-action-row { position: absolute; left: 0; right: 0; display: flex; align-items: center; justify-content: center; min-height: 50px; pointer-events: none; }

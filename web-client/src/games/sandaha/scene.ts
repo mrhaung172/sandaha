@@ -5,8 +5,11 @@ export function drawSandaha({ art, width: w, height: h, side, seats, compact, an
   const { game: g } = store
   for (const seat of g.bigCalls) {
     const b = seats[seat]
-    const top = side(seat) === 'top'
-    art.pill(top ? b.x + b.w + 23 : b.x + b.w / 2, top ? b.y + b.h / 2 : b.y - 17,
+    const edge = side(seat)
+    const top = edge === 'top'
+    // 窄桌两侧头像上方可能是对家的牌型，喊大标记移到头像下方。
+    const below = (edge === 'left' || edge === 'right') && w < 500 && b.y < 76
+    art.pill(top ? b.x + b.w + 23 : b.x + b.w / 2, top ? b.y + b.h / 2 : below ? b.y + b.h + 17 : b.y - 17,
       '大', '#ffe782', compact ? 14 : 17)
   }
   if (g.phase === 'BIDDING' || g.phase === 'DECLARE_TRUMP') {
@@ -54,8 +57,9 @@ export function drawSandaha({ art, width: w, height: h, side, seats, compact, an
     if (label) {
       const color = i === g.tablePlays[0].seat ? '#ffe18b' : '#a4f3e2'
       if (edge === 'top' && short) {
-        const gap = g.bigCalls.includes(i) ? 47 : 8
-        art.pill(b.x + b.w + gap + 8 + label.length * size / 2, b.y + b.h / 2, label, color, size)
+        const half = 8 + label.length * size / 2
+        const right = b.x + b.w + (g.bigCalls.includes(i) ? 47 : 8)
+        art.pill(right + 2 * half <= w - 6 ? right + half : b.x - 8 - half, b.y + b.h / 2, label, color, size)
       } else {
         art.pill(x + len / 2, edge === 'bottom' ? y - offset : y + ch + offset, label, color, size)
       }
