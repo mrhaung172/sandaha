@@ -49,7 +49,8 @@ runuser -u postgres -- psql -d sandaha_game -c 'SELECT status, count(*) FROM t_r
 | 字段 | 排查用途 |
 | --- | --- |
 | `ws.connections`、`online` | 当前 WebSocket 连接数与已登录用户数 |
-| `ws.sentFrames`、`ws.sentBytes`、`ws.receivedFrames` | 从启动起发送的文本帧数、JSON 字节数和接收的文本帧数 |
+| `ws.sentFrames`、`ws.receivedFrames` | 服务启动后发送和接收的 WebSocket 数据消息总数，包含二进制和文本两种格式 |
+| `ws.sentBytes`、`ws.receivedBytes` | 发送和接收的消息体总字节数，均不含协议头。用同一时间段的字节增量除以消息数增量可得到平均每条消息的大小 |
 | `ws.droppedFrames`、`ws.writeErrors`、`ws.rejected` | 发送队列投递失败、网络写入失败或超时、被拒绝的请求数 |
 | `dbPool.size`、`dbPool.max`、`dbPool.available`、`dbPool.waiting` | PostgreSQL 连接池大小、上限、空闲连接和等待数 |
 | `latency.login`、`latency.command` | WebSocket 登录、房间命令处理耗时，不含心跳与网络传输 |

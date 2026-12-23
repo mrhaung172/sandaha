@@ -1,7 +1,7 @@
-use crate::{App, db, now, ws};
+use crate::{App, db, now, wire, ws};
 use axum::{
     Json, Router,
-    extract::{ConnectInfo, Query, Request, State},
+    extract::{ConnectInfo, FromRequestParts, Query, Request, State},
     http::{HeaderMap, StatusCode, header},
     middleware::{self, Next},
     response::{IntoResponse, Response},
@@ -16,6 +16,58 @@ use subtle::ConstantTimeEq;
 use tower_http::cors::CorsLayer;
 
 const YEAR: i64 = 365 * 86400;
+
+// k=1 只影响线路上的字段名。旧网页、运维检查和脚本继续使用完整字段。
+#[derive(Clone, Copy)]
+struct Format {
+    compact: bool,
+}
+
+impl<S: Send + Sync> FromRequestParts<S> for Format {
+    type Rejection = std::convert::Infallible;
+    async fn from_request_parts(
+        parts: &mut axum::http::request::Parts,
+        _: &S,
+    ) -> Result<Self, Self::Rejection> {
+        let compact = parts
+            .uri
+            .query()
+            .is_some_and(|q| q.split('&').any(|p| p == "k=1"));
+        Ok(Self { compact })
+    }
+}
+
+impl Format {
+    fn json(self, value: Value) -> Response {
+        if self.compact {
+            Json(wire::Short(&value)).into_response()
+        } else {
+            Json(value).into_response()
+        }
+    }
+
+    fn body(self, data: Value) -> Value {
+        if self.compact {
+            wire::expand(data)
+        } else {
+            data
+        }
+    }
+
+    fn key(self, name: &str) -> &str {
+        if self.compact { wire::key(name) } else { name }
+    }
+
+    fn error(self, error: impl std::fmt::Display) -> Response {
+        eprintln!("[api] {error:#}");
+        (
+            StatusCode::INTERNAL_SERVER_ERROR,
+            self.json(json!({"ok":false,"msg":"服务器内部错误"})),
+        )
+            .into_response()
+    }
+}
+
 #[derive(Default)]
 struct Gate {
     challenges: HashMap<String, i64>,
@@ -159,14 +211,14 @@ pub fn cookie<'a>(h: &'a HeaderMap, name: &str) -> &'a str {
         })
         .unwrap_or("")
 }
-fn set_cookie(name: &str, token: &str, data: Value) -> Response {
+fn set_cookie(name: &str, token: &str, data: Response) -> Response {
     let age = if token.is_empty() { 0 } else { YEAR };
     (
         [(
             header::SET_COOKIE,
             format!("{name}={token}; Path=/; Max-Age={age}; HttpOnly; SameSite=Lax"),
         )],
-        Json(data),
+        data,
     )
         .into_response()
 }
@@ -181,19 +233,19 @@ pub async fn authenticated(app: &App, token: &str) -> anyhow::Result<Option<db::
     };
     db::user(&app.pool, uid).await
 }
-async fn gate(State(app): State<App>, req: Request, next: Next) -> Response {
+async fn gate(State(app): State<App>, fmt: Format, req: Request, next: Next) -> Response {
     if app.auth.passed(req.headers()) {
         next.run(req).await
     } else {
         (
             StatusCode::FORBIDDEN,
-            Json(json!({"ok":false,"code":40301,"msg":"请先输入访问密码"})),
+            fmt.json(json!({"ok":false,"code":40301,"msg":"请先输入访问密码"})),
         )
             .into_response()
     }
 }
-async fn status(State(app): State<App>, h: HeaderMap) -> Json<Value> {
-    Json(if app.auth.passed(&h) {
+async fn status(State(app): State<App>, h: HeaderMap, fmt: Format) -> Response {
+    fmt.json(if app.auth.passed(&h) {
         json!({"ok":true,"passed":true})
     } else {
         json!({"ok":true,"passed":false,"challenge":app.auth.gate.lock().unwrap().challenge()})
@@ -203,6 +255,7 @@ async fn verify(
     State(app): State<App>,
     ConnectInfo(addr): ConnectInfo<SocketAddr>,
     h: HeaderMap,
+    fmt: Format,
     Json(d): Json<Value>,
 ) -> Response {
     let mut ip = addr.ip().to_string();
@@ -212,32 +265,21 @@ async fn verify(
     {
         ip = last.into();
     }
-    match app.auth.verify(ip, &d) {
+    match app.auth.verify(ip, &fmt.body(d)) {
         Ok(()) => set_cookie(
             "sd_gate",
             &app.auth.issue(None),
-            json!({"ok":true,"passed":true}),
+            fmt.json(json!({"ok":true,"passed":true})),
         ),
-        Err(v) => (StatusCode::UNAUTHORIZED, Json(v)).into_response(),
+        Err(v) => (StatusCode::UNAUTHORIZED, fmt.json(v)).into_response(),
     }
 }
-struct Internal(anyhow::Error);
-impl<E: Into<anyhow::Error>> From<E> for Internal {
-    fn from(e: E) -> Self {
-        Self(e.into())
-    }
-}
-impl IntoResponse for Internal {
-    fn into_response(self) -> Response {
-        eprintln!("[api] {:#}", self.0);
-        (
-            StatusCode::INTERNAL_SERVER_ERROR,
-            Json(json!({"ok":false,"msg":"服务器内部错误"})),
-        )
-            .into_response()
-    }
-}
-async fn login(State(app): State<App>, Json(d): Json<Value>) -> Result<Response, Internal> {
+async fn login(
+    State(app): State<App>,
+    fmt: Format,
+    Json(d): Json<Value>,
+) -> Result<Response, Response> {
+    let d = fmt.body(d);
     let name = d["username"].as_str().unwrap_or("").trim();
     if name.is_empty() || name.encode_utf16().count() > 64 {
         let msg = if name.is_empty() {
@@ -245,74 +287,103 @@ async fn login(State(app): State<App>, Json(d): Json<Value>) -> Result<Response,
         } else {
             "用户名最多 64 个字符"
         };
-        return Ok((StatusCode::BAD_REQUEST, Json(json!({"ok":false,"msg":msg}))).into_response());
+        return Ok((
+            StatusCode::BAD_REQUEST,
+            fmt.json(json!({"ok":false,"msg":msg})),
+        )
+            .into_response());
     }
-    let u = db::login(&app.pool, name).await?;
+    let u = db::login(&app.pool, name).await.map_err(|e| fmt.error(e))?;
     let token = app.auth.issue(Some(u.id));
     Ok(set_cookie(
         "sd_token",
         &token,
-        json!({"ok":true,"token":token,"user":u}),
+        fmt.json(json!({"ok":true,"token":token,"user":u})),
     ))
 }
-async fn me(State(app): State<App>, h: HeaderMap) -> Result<Json<Value>, Internal> {
+async fn me(State(app): State<App>, h: HeaderMap, fmt: Format) -> Result<Response, Response> {
     let token = cookie(&h, "sd_token");
-    Ok(Json(match authenticated(&app, token).await? {
-        Some(u) => json!({"ok":true,"authenticated":true,"token":token,"user":u}),
-        None => json!({"ok":true,"authenticated":false}),
-    }))
+    Ok(fmt.json(
+        match authenticated(&app, token).await.map_err(|e| fmt.error(e))? {
+            Some(u) => json!({"ok":true,"authenticated":true,"token":token,"user":u}),
+            None => json!({"ok":true,"authenticated":false}),
+        },
+    ))
 }
-async fn scores(State(app): State<App>, h: HeaderMap) -> Result<Response, Internal> {
-    let Some(u) = authenticated(&app, cookie(&h, "sd_token")).await? else {
+async fn scores(State(app): State<App>, h: HeaderMap, fmt: Format) -> Result<Response, Response> {
+    let Some(u) = authenticated(&app, cookie(&h, "sd_token"))
+        .await
+        .map_err(|e| fmt.error(e))?
+    else {
         return Ok((
             StatusCode::UNAUTHORIZED,
-            Json(json!({"ok":false,"msg":"请先登录"})),
+            fmt.json(json!({"ok":false,"msg":"请先登录"})),
         )
             .into_response());
     };
-    Ok(Json(db::scores(&app.pool, u.id).await?).into_response())
+    Ok(fmt.json(
+        db::scores(&app.pool, u.id)
+            .await
+            .map_err(|e| fmt.error(e))?,
+    ))
 }
-async fn profiles(State(app): State<App>) -> Result<Json<Value>, Internal> {
+async fn profiles(State(app): State<App>, fmt: Format) -> Result<Response, Response> {
     let rows = app
         .pool
         .get()
-        .await?
+        .await
+        .map_err(|e| fmt.error(e))?
         .query(
             "SELECT profile_id,name,json_body::text,version FROM t_rule_profile WHERE status=1",
             &[],
         )
-        .await?;
-    Ok(Json(Value::Array(rows.iter().map(|r|json!({"profileId":r.get::<_,&str>(0),"name":r.get::<_,&str>(1),"jsonBody":r.get::<_,&str>(2),"version":r.get::<_,i32>(3)})).collect())))
+        .await
+        .map_err(|e| fmt.error(e))?;
+    Ok(fmt.json(Value::Array(rows.iter().map(|r|json!({"profileId":r.get::<_,&str>(0),"name":r.get::<_,&str>(1),"jsonBody":r.get::<_,&str>(2),"version":r.get::<_,i32>(3)})).collect())))
 }
-#[derive(serde::Serialize)]
 struct RoomList {
-    ok: bool,
+    format: Format,
     rooms: Vec<std::sync::Arc<Value>>,
-    ts: i64,
 }
-async fn rooms(State(app): State<App>, Query(q): Query<HashMap<String, String>>) -> Json<RoomList> {
+// 直接序列化大厅缓存的房间摘要，两种格式都不复制座位列表。
+impl serde::Serialize for RoomList {
+    fn serialize<S: serde::Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+        use serde::ser::SerializeMap;
+        let mut map = serializer.serialize_map(Some(3))?;
+        map.serialize_entry(self.format.key("ok"), &true)?;
+        if self.format.compact {
+            let rooms: Vec<_> = self.rooms.iter().map(|v| wire::Short(v)).collect();
+            map.serialize_entry(wire::key("rooms"), &rooms)?;
+        } else {
+            map.serialize_entry("rooms", &self.rooms)?;
+        }
+        map.serialize_entry(self.format.key("ts"), &now())?;
+        map.end()
+    }
+}
+async fn rooms(
+    State(app): State<App>,
+    fmt: Format,
+    Query(q): Query<HashMap<String, String>>,
+) -> Json<RoomList> {
     let kw = q
-        .get("keyword")
+        .get(fmt.key("keyword"))
         .map_or("", String::as_str)
         .trim()
         .to_lowercase();
-    let kind = q.get("gameType").map_or("sandaha", String::as_str);
+    let kind = q.get(fmt.key("gameType")).map_or("sandaha", String::as_str);
     let rooms = app.hub.list(kind, &kw);
-    Json(RoomList {
-        ok: true,
-        rooms,
-        ts: now(),
-    })
+    Json(RoomList { format: fmt, rooms })
 }
 pub fn routes(app: App) -> Router {
     Router::new()
         .route("/ws",get(ws::upgrade))
         .route("/api/v1/auth/login",post(login))
         .route("/api/v1/auth/me",get(me))
-        .route("/api/v1/auth/logout",post(||async{set_cookie("sd_token","",json!({"ok":true}))}))
-        .route("/api/v1/health",get(|State(app):State<App>|async move{Json(app.hub.health(&app.pool))}))
+        .route("/api/v1/auth/logout",post(|fmt: Format|async move{set_cookie("sd_token","",fmt.json(json!({"ok":true})))}))
+        .route("/api/v1/health",get(|State(app):State<App>,fmt: Format|async move{fmt.json(app.hub.health(&app.pool))}))
         .route("/api/v1/rule-profiles",get(profiles))
-        .route("/api/v1/config/client",get(||async{Json(json!({"minVersion":"0.1.0","notice":"欢迎体验三打哈 · 湖湘夜色牌桌","serverTs":now()}))}))
+        .route("/api/v1/config/client",get(|fmt: Format|async move{fmt.json(json!({"minVersion":"0.1.0","notice":"欢迎体验三打哈 · 湖湘夜色牌桌","serverTs":now()}))}))
         .route("/api/v1/users/me/room-scores",get(scores))
         .route("/api/v1/rooms",get(rooms))
         .route_layer(middleware::from_fn_with_state(app.clone(),gate))

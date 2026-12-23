@@ -1,5 +1,6 @@
 import { action, observable } from 'mobx'
 import { ws } from '../api/ws'
+import { api } from '../api/wire'
 import { sortHand, cardGroup } from '../data/cards'
 import { playOptions } from '../games/sandaha/play'
 import type { PaohuziView } from '../games/paohuzi/types'
@@ -295,8 +296,7 @@ function createGameStore() {
 
   async function refreshGateChallenge() {
     try {
-      const res = await fetch('/api/v1/gate/status', { credentials: 'same-origin' })
-      const data = await res.json().catch(() => ({}))
+      const { data } = await api('gate/status')
       if (data?.passed) {
         state.gatePassed = true
         state.gateChallenge = null
@@ -312,8 +312,7 @@ function createGameStore() {
   async function checkGate() {
     state.gateError = ''
     try {
-      const res = await fetch('/api/v1/gate/status', { credentials: 'same-origin' })
-      const data = await res.json().catch(() => ({}))
+      const { data } = await api('gate/status')
       state.gatePassed = !!data?.passed
       state.gateChallenge = data?.challenge
         ? { id: data.challenge.id, issuedAt: data.challenge.issuedAt }
@@ -343,23 +342,19 @@ function createGameStore() {
     state.gateBusy = true
     state.gateError = ''
     try {
-      const res = await fetch('/api/v1/gate/verify', {
-        method: 'POST',
-        credentials: 'same-origin',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
+      const { ok, data } = await api('gate/verify', {
+        body: {
           password: pwd,
           challengeId: state.gateChallenge.id,
           clicked: !!proof.clicked,
           pressMs: Math.round(proof.pressMs || 0),
           elapsedMs: Math.round(proof.elapsedMs || 0)
-        })
+        }
       })
-      const data = await res.json().catch(() => ({}))
       if (data?.challenge) {
         state.gateChallenge = { id: data.challenge.id, issuedAt: data.challenge.issuedAt }
       }
-      if (!res.ok || !data?.ok) {
+      if (!ok || !data?.ok) {
         state.gateError = data?.msg || '验证失败，请重试'
         return false
       }
@@ -379,13 +374,12 @@ function createGameStore() {
 
   async function restoreSession() {
     try {
-      const res = await fetch('/api/v1/auth/me', { credentials: 'same-origin' })
-      if (res.status === 403) {
+      const { status, data } = await api('auth/me')
+      if (status === 403) {
         state.gatePassed = false
         await refreshGateChallenge()
         return
       }
-      const data = await res.json()
       if (data?.authenticated && data.user) {
         applyUser(data.user, data.token || '')
         connectAfterAuth()
@@ -429,20 +423,14 @@ function createGameStore() {
     state.authBusy = true
     state.authError = ''
     try {
-      const res = await fetch('/api/v1/auth/login', {
-        method: 'POST',
-        credentials: 'same-origin',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ username: name })
-      })
-      if (res.status === 403) {
+      const { status, ok, data } = await api('auth/login', { body: { username: name } })
+      if (status === 403) {
         state.gatePassed = false
         state.gateChecked = true
         await refreshGateChallenge()
         return false
       }
-      const data = await res.json().catch(() => ({}))
-      if (!res.ok || !data?.ok) {
+      if (!ok || !data?.ok) {
         state.authError = data?.msg || '登录失败，请重试'
         return false
       }
@@ -459,7 +447,7 @@ function createGameStore() {
 
   async function logout() {
     try {
-      await fetch('/api/v1/auth/logout', { method: 'POST', credentials: 'same-origin' })
+      await api('auth/logout', { body: {} })
     } catch { /* ignore */ }
     ws.close()
     state.loggedIn = false

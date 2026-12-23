@@ -45,11 +45,13 @@
 sandaha/
 ├─ 三打哈棋牌游戏技术方案.md     # 设计文档（v3.7）
 ├─ deploy/                        # 发布、回滚、迁移脚本和服务器配置
+├─ protocol/keys.json             # Rust 与 TypeScript 共用的网络短键表
 ├─ server/                        # Rust 服务 sandaha-server
 │  ├─ Cargo.toml / Cargo.lock      # 构建和依赖版本
 │  ├─ schema.sql                   # PostgreSQL 建表和索引，编译时嵌入服务
 │  ├─ src/
 │  │  ├─ main.rs / http.rs / ws.rs # 启动、门禁、登录、连接和消息投递
+│  │  ├─ wire.rs                   # 网络字段编码和还原
 │  │  ├─ ws/rooms.rs / ws/metrics.rs # 房号索引、定时调度与运行指标
 │  │  ├─ room.rs                   # 房间生命周期、托管、计时和私有视图
 │  │  ├─ game.rs / cards.rs        # 牌局、三打哈规则和 AI
@@ -59,6 +61,7 @@ sandaha/
 └─ web-client/                    # React 19 + PixiJS 8 + TypeScript
    ├─ src/
    │  ├─ main.tsx / App.tsx          # H5 入口、微信引导、访问验证与页面切换
+   │  ├─ api/wire.ts / ws.ts         # HTTP 短键、MessagePack、重连与心跳
    │  ├─ views/                      # React 登录、大厅、战绩、房间
    │  ├─ components/Controls.tsx      # 通用对话框、外观、全屏及静态牌面预览
    │  ├─ table/Table.tsx             # 牌桌入口，管理生命周期与菜单
@@ -94,6 +97,21 @@ flowchart TD
 大厅和牌桌使用同一条 WebSocket 连接。进桌时创建 Pixi 应用，离桌时释放纹理、画布、计时器和订阅。切换横竖屏只更新尺寸，不重建牌局。新增玩法需要在 `games/registry.ts` 注册，在 `games/<id>/` 实现规则和场景，接入 `table/scene.ts`、`Session.ts`、`Actions.tsx` 及结算展示。
 
 本地启动后可访问 `/?mock=lobby`、`/?mock=room`、`/?mock=bury`、`/?mock=follow`、`/?mock=slough`、`/?mock=paohuzi-mid`、`/?mock=paohuzi-alert`、`/?mock=result` 查看各个界面。生产构建关闭预览入口。
+
+### 网络协议
+
+网页首次请求 `/api/v1/gate/status?k=1` 时协商格式。服务端返回短键后，网页在 HTTP 请求和响应中使用短键，房间搜索的查询参数也按同一张表转换。未指定 `k=1` 时接口仍使用原字段名，旧版服务返回原字段时网页沿用旧协议。
+
+新客户端通过 `/ws` 协商子协议 `hxp.msgpack.v1`。每条 WebSocket 二进制消息包含一个 MessagePack 数组，表中的 `data` 递归使用短键。
+
+| 方向 | 数组顺序 |
+| --- | --- |
+| 客户端到服务端 | `[cmd, seq, roomId, data]` |
+| 服务端到客户端 | `[cmd, ts, roomId, data]`，`ts` 是服务端毫秒时间戳，回执的请求序号保留在 `data.reqSeq` |
+
+未协商该子协议的连接使用原有 JSON 文本帧。两种连接可以同桌，跑胡子增量同步仍通过 `phzDelta` 单独协商。广播按格式复用编码结果，手牌和合法操作按各座位单独发送。
+
+新增字段在 [短键表](protocol/keys.json) 中分配未使用的键。已发布的映射应保持稳定，以便缓存中的旧网页继续解码。数据库、快照存档和应用内部继续使用原字段名。
 
 ## 环境要求
 
@@ -171,6 +189,14 @@ $env:SERVER_PORT = '18091'
 $env:GATE_PASSWORD = [guid]::NewGuid().ToString()
 $env:AUTH_SECRET = [guid]::NewGuid().ToString()
 python server/tests/restart.py
+```
+
+### 消息体大小对比
+
+下面的测试对同一批消息分别编码，校验解码后的内容，并输出字节数。大厅样本包含一间三人等待房。每种玩法取 10 局，统计四家从开局快照到结算的下行消息体。跑胡子两边都启用增量同步。统计不含协议头、握手、前端资源和网络重传。
+
+```powershell
+cargo test --locked --manifest-path server/Cargo.toml sizes -- --nocapture
 ```
 
 ### 恢复验证与性能基准

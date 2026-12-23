@@ -4,17 +4,18 @@ use crate::{
     game::Rule,
     http, now,
     room::{Changes, Room, Status, int},
+    wire::{self, Short},
 };
 use axum::{
     extract::{
         State,
-        ws::{Message, Utf8Bytes, WebSocket, WebSocketUpgrade},
+        ws::{Message, WebSocket, WebSocketUpgrade},
     },
     http::HeaderMap,
     response::Response,
 };
 use futures_util::SinkExt;
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use std::{
     collections::HashMap,
@@ -33,8 +34,23 @@ mod tests;
 pub use rooms::timers;
 use rooms::{Listing, Rooms};
 
-type Frame = (i32, Utf8Bytes);
-type Sender = mpsc::Sender<Frame>;
+const PROTOCOL: &str = "hxp.msgpack.v1";
+type Frame = (i32, Message);
+#[derive(Clone)]
+struct Sender {
+    queue: mpsc::Sender<Frame>,
+    binary: bool,
+}
+impl Sender {
+    fn channel(binary: bool) -> (Self, mpsc::Receiver<Frame>) {
+        let (queue, rx) = mpsc::channel(128);
+        (Self { queue, binary }, rx)
+    }
+
+    fn same_channel(&self, other: &Self) -> bool {
+        self.queue.same_channel(&other.queue)
+    }
+}
 type Table = Arc<Mutex<Room>>;
 struct Session {
     tx: Sender,
@@ -60,7 +76,12 @@ struct Envelope<'a> {
     data: &'a Value,
 }
 
-fn encode(cmd: i32, id: &str, data: &Value) -> Frame {
+fn encode(cmd: i32, id: &str, data: &Value, binary: bool) -> Frame {
+    // 下行第二项是校时用的服务端时间，响应序号仍在 data.reqSeq 中。
+    if binary {
+        let bytes = rmp_serde::to_vec(&(cmd, now(), id, Short(data))).unwrap();
+        return (cmd, Message::Binary(bytes.into()));
+    }
     let message = Envelope {
         v: 1,
         cmd,
@@ -69,7 +90,32 @@ fn encode(cmd: i32, id: &str, data: &Value) -> Frame {
         ts: now(),
         data,
     };
-    (cmd, serde_json::to_string(&message).unwrap().into())
+    (
+        cmd,
+        Message::Text(serde_json::to_string(&message).unwrap().into()),
+    )
+}
+
+// 上行第二项是请求序号。协议由握手确定，二进制帧不用重复携带版本号。
+fn decode(frame: Message, binary: bool) -> Option<(i32, i32, String, Value)> {
+    match frame {
+        Message::Binary(bytes) if binary => {
+            let mut de = rmp_serde::Deserializer::new(std::io::Cursor::new(&bytes));
+            de.set_max_depth(32);
+            let (cmd, seq, id, data) = <(i32, i32, String, Value)>::deserialize(&mut de).ok()?;
+            if de.position() != bytes.len() as u64 || !data.is_object() {
+                return None;
+            }
+            Some((cmd, seq, id, wire::expand(data)))
+        }
+        Message::Text(text) if !binary => {
+            let mut msg: Value = serde_json::from_str(&text).ok()?;
+            let id = msg["roomId"].as_str().unwrap_or("").to_owned();
+            let data = msg.get_mut("data").map(Value::take).unwrap_or_default();
+            Some((int(&msg, "cmd", 0), int(&msg, "seq", 0), id, data))
+        }
+        _ => None,
+    }
 }
 
 impl Hub {
@@ -109,13 +155,13 @@ impl Hub {
     }
 
     fn queue(&self, tx: &Sender, frame: Frame) {
-        if tx.try_send(frame).is_err() {
+        if tx.queue.try_send(frame).is_err() {
             self.metrics.dropped.fetch_add(1, Relaxed);
         }
     }
 
     fn send(&self, tx: &Sender, cmd: i32, id: &str, data: &Value) {
-        self.queue(tx, encode(cmd, id, data));
+        self.queue(tx, encode(cmd, id, data, tx.binary));
     }
 
     fn remove(&self, r: &Room) {
@@ -161,8 +207,11 @@ impl Hub {
                     self.send(&tx, cmd, &r.room_id, &data);
                 }
             } else if uid == 0 {
-                let frame = encode(cmd, &r.room_id, &data);
+                // 混桌时每种格式各编码一次，私人消息始终按座位单发。
+                let mut shared = [None, None];
                 for (tx, _) in targets.iter().flatten() {
+                    let frame = shared[tx.binary as usize]
+                        .get_or_insert_with(|| encode(cmd, &r.room_id, &data, tx.binary));
                     self.queue(tx, frame.clone());
                 }
             } else if let Some(s) = r.seat(uid)
@@ -217,7 +266,8 @@ async fn commit(app: &App, current: &mut Room, mut r: Room, out: Changes) -> Rul
 }
 pub async fn upgrade(State(app): State<App>, headers: HeaderMap, ws: WebSocketUpgrade) -> Response {
     let token = http::cookie(&headers, "sd_token").to_string();
-    ws.read_buffer_size(4096)
+    ws.protocols([PROTOCOL])
+        .read_buffer_size(4096)
         .write_buffer_size(8192)
         .max_message_size(65536)
         .on_upgrade(move |socket| serve(socket, app, token))
@@ -311,9 +361,8 @@ async fn login(
     app.hub.send(tx, 1001, "", &reply);
     Ok(user)
 }
-async fn command(app: &App, u: &User, tx: &Sender, msg: &Value, cmd: i32) -> Rule {
+async fn command(app: &App, u: &User, tx: &Sender, d: &Value, cmd: i32, room_id: &str) -> Rule {
     let uid = u.id;
-    let d = &msg["data"];
     let old = {
         app.hub
             .sessions
@@ -325,10 +374,7 @@ async fn command(app: &App, u: &User, tx: &Sender, msg: &Value, cmd: i32) -> Rul
             .room
             .clone()
     };
-    let id = d["roomId"]
-        .as_str()
-        .or_else(|| msg["roomId"].as_str())
-        .unwrap_or("");
+    let id = d["roomId"].as_str().unwrap_or(room_id);
     let code = d["roomCode"]
         .as_str()
         .or_else(|| d["code"].as_str())
@@ -421,6 +467,14 @@ async fn command(app: &App, u: &User, tx: &Sender, msg: &Value, cmd: i32) -> Rul
     }
     result
 }
+fn payload_size(msg: &Message) -> u64 {
+    match msg {
+        Message::Text(text) => text.len() as u64,
+        Message::Binary(data) => data.len() as u64,
+        _ => 0,
+    }
+}
+
 // 只合并已经排队的帧，不等下一条消息。保留帧顺序，写完一次性刷新。
 async fn write_batch(
     socket: &mut WebSocket,
@@ -430,9 +484,9 @@ async fn write_batch(
     let mut bytes = 0;
     let mut sent = 0;
     let mut kicked = false;
-    for (cmd, text) in frames.drain(..) {
-        bytes += text.len() as u64;
-        socket.feed(Message::Text(text)).await?;
+    for (cmd, message) in frames.drain(..) {
+        bytes += payload_size(&message);
+        socket.feed(message).await?;
         sent += 1;
         if cmd == 2100 {
             kicked = true;
@@ -447,7 +501,7 @@ async fn write_batch(
 async fn serve(mut socket: WebSocket, app: App, cookie: String) {
     let metrics = &app.hub.metrics;
     metrics.active.fetch_add(1, Relaxed);
-    let (tx, mut rx) = mpsc::channel::<Frame>(128);
+    let (tx, mut rx) = Sender::channel(socket.protocol().is_some());
     let mut batch = Vec::new();
     let mut user: Option<User> = None;
     loop {
@@ -465,8 +519,8 @@ async fn serve(mut socket: WebSocket, app: App, cookie: String) {
             }
             frame = socket.recv() => frame,
         };
-        let text = match frame {
-            Some(Ok(Message::Text(t))) => t,
+        let frame = match frame {
+            Some(Ok(msg @ (Message::Text(_) | Message::Binary(_)))) => msg,
             Some(Ok(Message::Close(_))) => {
                 // tungstenite 在下一次轮询时发出关闭应答。
                 let _ = socket.recv().await;
@@ -476,8 +530,11 @@ async fn serve(mut socket: WebSocket, app: App, cookie: String) {
             _ => continue,
         };
         metrics.received.fetch_add(1, Relaxed);
+        metrics
+            .received_bytes
+            .fetch_add(payload_size(&frame), Relaxed);
         let start = Instant::now();
-        let Ok(msg) = serde_json::from_str::<Value>(&text) else {
+        let Some((cmd, seq, room_id, data)) = decode(frame, tx.binary) else {
             metrics.rejected.fetch_add(1, Relaxed);
             app.hub.send(
                 &tx,
@@ -487,25 +544,22 @@ async fn serve(mut socket: WebSocket, app: App, cookie: String) {
             );
             continue;
         };
-        let cmd = int(&msg, "cmd", 0);
-        let seq = int(&msg, "seq", 0);
         let result = match cmd {
             9000 => {
-                let id = msg["roomId"].as_str().unwrap_or("");
                 app.hub.send(
                     &tx,
                     9002,
-                    id,
-                    &json!({"serverTs":now(),"clientTs":msg["data"]["clientTs"]}),
+                    &room_id,
+                    &json!({"serverTs":now(),"clientTs":data["clientTs"]}),
                 );
                 continue;
             }
-            1001 => login(&app, &tx, seq, &msg["data"], &cookie, user.as_ref())
+            1001 => login(&app, &tx, seq, &data, &cookie, user.as_ref())
                 .await
                 .map(|u| user = Some(u)),
             _ => {
                 if let Some(u) = &user {
-                    command(&app, u, &tx, &msg, cmd).await
+                    command(&app, u, &tx, &data, cmd, &room_id).await
                 } else {
                     Err((10001, "未登录"))
                 }

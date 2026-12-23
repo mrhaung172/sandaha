@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import { observer } from 'mobx-react-lite'
 import { store, type RoomSummary } from '../stores/game'
+import { api } from '../api/wire'
 import { GAMES, PLATFORM, gameDef, type GameId } from '../games/registry'
 import { sfx } from '../game/audio'
 import { Appearance, Fullscreen, Modal, fmt } from '../components/Controls'
@@ -42,10 +43,8 @@ function Records({ close }: { close: () => void }) {
   async function load() {
     setBusy(true)
     try {
-      const res = await fetch('/api/v1/users/me/room-scores')
-      if (!res.ok) throw new Error()
-      const data = await res.json()
-      if (!data.ok) throw new Error()
+      const { ok, data } = await api('users/me/room-scores')
+      if (!ok || !data.ok) throw new Error()
       setError('')
       setRooms(data.rooms)
       if (data.rooms.length) setOpened((prev) => (prev.length ? prev : [data.rooms[0].roomId]))
@@ -134,8 +133,8 @@ function tone(v: number) {
 }
 
 async function loadRooms(gameType: GameId, keyword = ''): Promise<RoomSummary[]> {
-  const res = await fetch('/api/v1/rooms?' + new URLSearchParams({ gameType, keyword }))
-  return (await res.json()).rooms || []
+  const { data } = await api('rooms', { query: { gameType, keyword } })
+  return data.rooms || []
 }
 
 function Options({

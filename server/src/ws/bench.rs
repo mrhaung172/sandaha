@@ -24,12 +24,12 @@ async fn room_throughput() -> anyhow::Result<()> {
             for s in 0..4 {
                 let uid = (4 * i + s + 1) as i64;
                 r.join(uid, "基准测试").unwrap();
-                let (tx, rx) = mpsc::channel(128);
+                let (tx, rx) = Sender::channel(true);
                 hub.sessions.get_mut().unwrap().insert(
                     uid,
                     Session {
                         room: r.room_id.clone(),
-                        phz_delta: false,
+                        phz_delta: true,
                         tx,
                     },
                 );

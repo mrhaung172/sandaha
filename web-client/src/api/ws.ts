@@ -1,20 +1,13 @@
-export type WsStatus = 'disconnected' | 'connecting' | 'open'
+import { compact, decodeMessage, encodeCommand, protocol, type Command } from './wire.ts'
 
-interface Envelope {
-  v?: number
-  cmd: number
-  seq?: number
-  roomId?: string
-  ts?: number
-  data?: any
-}
+export type WsStatus = 'disconnected' | 'connecting' | 'open'
 
 /** 带自动重连与心跳的 WebSocket 客户端。 */
 export class WsClient {
   private ws: WebSocket | null = null
   private seq = 1
   private url = ''
-  private outQueue: string[] = []
+  private outQueue: Command[] = []
   private reconnectTimer: any = null
   private pingTimer: any = null
   private manualClose = false
@@ -48,7 +41,8 @@ export class WsClient {
     this.url = `${proto}://${location.host}/ws`
     this.setStatus('connecting')
     try {
-      this.ws = new WebSocket(this.url)
+      this.ws = new WebSocket(this.url, compact ? [protocol] : [])
+      this.ws.binaryType = 'arraybuffer'
     } catch {
       this.scheduleReconnect()
       return
@@ -58,13 +52,13 @@ export class WsClient {
       clearInterval(this.pingTimer)
       this.pingTimer = setInterval(() => this.send(9000, { clientTs: Date.now() }), 10000)
       while (this.outQueue.length && this.ws && this.ws.readyState === WebSocket.OPEN) {
-        this.ws.send(this.outQueue.shift()!)
+        this.ws.send(encodeCommand(this.outQueue.shift()!, this.ws.protocol === protocol))
       }
       this.onOpenCb?.()
     }
     this.ws.onmessage = (ev) => {
       try {
-        const m = JSON.parse(ev.data) as Envelope
+        const m = decodeMessage(ev.data)
         if (m.ts) this.serverOffset = m.ts - Date.now()
         for (const cb of this.listeners) cb(m.cmd, m.data ?? {}, m.roomId ?? '')
       } catch (e) {
@@ -90,9 +84,9 @@ export class WsClient {
   }
 
   send(cmd: number, data: Record<string, any> = {}, roomId = '') {
-    const payload = JSON.stringify({ v: 1, cmd, seq: this.seq++, roomId, ts: Date.now(), data })
+    const payload = { cmd, seq: this.seq++, roomId, data }
     if (this.ws && this.ws.readyState === WebSocket.OPEN) {
-      this.ws.send(payload)
+      this.ws.send(encodeCommand(payload, this.ws.protocol === protocol))
     } else {
       if (this.outQueue.length > 200) this.outQueue.shift()
       this.outQueue.push(payload)

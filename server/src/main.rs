@@ -8,6 +8,7 @@ mod room;
 mod rules_bench;
 #[cfg(test)]
 mod tests;
+mod wire;
 mod ws;
 use axum::serve::ListenerExt;
 use std::{env, net::SocketAddr, sync::Arc};
