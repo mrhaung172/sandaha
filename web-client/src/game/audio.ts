@@ -78,7 +78,7 @@ export class Sfx {
   private wetIn: GainNode | null = null
   private noiseBuf: AudioBuffer | null = null
   private voiceCache = new Map<string, Promise<AudioBuffer | null>>()
-  private voicePending: Promise<(AudioBuffer | null)[]>[] = []
+  private voicePending: Array<{ clips: Promise<(AudioBuffer | null)[]>; baofu: boolean }> = []
   private voiceGain: GainNode | null = null
   private silent = false
 
@@ -507,15 +507,15 @@ export class Sfx {
     this.voiceGain = null
   }
 
-  /** 同一轮按出牌顺序播报。下一轮开始时只让正在播的句子说完。 */
+  /** 换轮时丢掉排队中的普通报牌，保留还没播出的报副。 */
   speakSequence(keys: string[], newTrick = false) {
     this.unlock()
     if (this.muted || !this.ctx || !keys.length) return
-    if (newTrick) this.voicePending.length = 0
-    const clips = Promise.all(keys.map(key => this.loadVoice(key)))
+    if (newTrick) this.voicePending = this.voicePending.filter(item => item.baofu)
+    const item = { clips: Promise.all(keys.map(key => this.loadVoice(key))), baofu: keys.includes('pat_baofu') }
     // 队友喊大要赶在出分前听到。
-    if (keys[0] === 'call_big') this.voicePending.unshift(clips)
-    else this.voicePending.push(clips)
+    if (keys[0] === 'call_big') this.voicePending.unshift(item)
+    else this.voicePending.push(item)
     void this.pumpVoice()
   }
 
@@ -524,7 +524,7 @@ export class Sfx {
     if (!ctx || this.voiceGain || !this.voicePending.length) return
     const gain = ctx.createGain()
     this.voiceGain = gain
-    const clips = (await this.voicePending.shift()!).filter((clip): clip is AudioBuffer => clip !== null)
+    const clips = (await this.voicePending.shift()!.clips).filter((clip): clip is AudioBuffer => clip !== null)
     if (this.voiceGain !== gain) return
 
     const finish = () => {

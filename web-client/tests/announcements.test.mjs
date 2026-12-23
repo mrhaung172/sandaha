@@ -1,7 +1,21 @@
 import assert from 'node:assert/strict'
 import { existsSync } from 'node:fs'
 import test from 'node:test'
-import { cardAnnouncement, paohuziVoices } from '../src/game/voice.ts'
+import { cardAnnouncement, paohuziVoices, restoreTablePlays } from '../src/game/voice.ts'
+
+test('服务端确认后才报副，同时保留原来的跟牌语音及重连文字', () => {
+  const pair = { seat: 1, cardIds: [24, 25], kind: 0, pattern: { group: 0, pairs: 1 }, baofu: true }
+  const mixed = { seat: 2, cardIds: [40, 44], kind: 3, baofu: true }
+  assert.deepEqual(cardAnnouncement(pair, 'HEART', false), {
+    label: '对子·报副', clips: ['p_6', 'pat_baofu']
+  })
+  assert.deepEqual(cardAnnouncement(mixed, 'HEART', false), {
+    label: '垫牌·报副', clips: ['pat_discard', 'pat_baofu']
+  })
+  assert.ok(existsSync(new URL('../public/audio/voice/pat_baofu.mp3', import.meta.url)))
+  assert.deepEqual(restoreTablePlays([{ seat: 0, cardIds: [90, 91] }, pair, mixed], 'HEART')
+    .map(p => p.label), ['钓主·对子', '对子·报副', '垫牌·报副'])
+})
 
 test('跑胡子六种动作都有录音，起提报提，摸牌、出牌和过不报', () => {
   const actions = ['吃', '碰', '偎', '提', '跑', '胡']

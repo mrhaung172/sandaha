@@ -231,6 +231,8 @@ pub struct Play {
     pub card_ids: Cards,
     pub kind: usize,
     pub pattern: Option<Pattern>,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub baofu: bool,
 }
 impl Play {
     fn beats(&self, inc: &Play) -> bool {
@@ -266,6 +268,14 @@ impl Game {
     }
     pub fn lead(&self) -> Option<&Pattern> {
         self.current_trick.first()?.pattern.as_ref()
+    }
+    pub fn baofu_seats(&self) -> impl Iterator<Item = usize> {
+        self.history
+            .iter()
+            .flat_map(|trick| &trick.plays)
+            .chain(&self.current_trick)
+            .filter(|play| play.baofu)
+            .map(|play| play.seat)
     }
     pub fn hint(&self, s: usize) -> Value {
         let ctx = self.trump_ctx();
@@ -321,6 +331,7 @@ impl Game {
         let g = ctx.group(cards[0]);
         let single_group = cards.iter().all(|&c| ctx.group(c) == g);
         let mut kind = 0;
+        let mut baofu = false;
         let pattern = if let Some(lead) = self.lead() {
             if cards.len() != lead.cards {
                 return Err((30007, "出牌张数必须与首家一致"));
@@ -330,6 +341,12 @@ impl Game {
                 .copied()
                 .filter(|&c| ctx.group(c) == lead.group)
                 .collect();
+            // 庄家钓主时，主牌刚好跟完、不够跟或原本无主，都在本手合法打出后报副。
+            baofu = lead.group == 0
+                && self.current_trick[0].seat as i32 == self.dealer_seat
+                && s as i32 != self.dealer_seat
+                && same.len() <= lead.cards
+                && !self.baofu_seats().any(|seat| seat == s);
             if same.len() < lead.cards {
                 if !same.iter().all(|c| cards.contains(c)) {
                     return Err((30008, "手牌中有首门牌时必须先出该门牌"));
@@ -385,6 +402,7 @@ impl Game {
             card_ids: cards,
             kind,
             pattern,
+            baofu,
         })
     }
     pub fn choose_bid(&self, s: usize) -> i32 {
@@ -548,6 +566,7 @@ impl Game {
                     card_ids: vec![],
                     kind,
                     pattern: p,
+                    baofu: false,
                 };
                 let bonus = if play.beats(inc) {
                     5 * (pot + score) + 10 * i32::from(!ally)

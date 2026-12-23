@@ -124,7 +124,7 @@ export const Board = observer(function Board({ session: s }: { session: Session 
       <div className="sr-board" aria-live="polite">
         {store.room.seats.map((a) => (
           <span key={a.seat}>
-            {a.nickname} {a.score}分 {s.actor === a.seat ? '行动中' : ''}
+            {a.nickname} {a.score}分 {store.game.baofuSeats.includes(a.seat) ? '已报副' : ''} {s.actor === a.seat ? '行动中' : ''}
           </span>
         ))}
         {s.notice && store.seatName(s.notice.seat) + s.notice.action}

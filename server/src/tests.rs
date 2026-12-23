@@ -227,6 +227,125 @@ fn private_hands_big_calls_and_recovery() {
     assert!(!restored.online());
 }
 #[test]
+fn dealer_draws_trumps_and_each_defender_reports_once() {
+    let mut r = full_room("sandaha", 8);
+    r.game.phase = Phase::Playing;
+    r.game.trump = Some("SPADE".into());
+    r.game.dealer_seat = 0;
+    r.game.turn_seat = 0;
+    r.game.leader_seat = 0;
+    r.game.trick_no = 1;
+    r.game.bid_score = 80;
+    r.game.hands = [
+        vec![90, 91, 2, 4],
+        vec![20, 24, 26, 28],
+        vec![88, 89, 44, 46],
+        vec![66, 68, 70, 72],
+    ];
+    let mut out = Changes::default();
+    r.command(1, 1104, &json!({"cardIds":[90]}), &mut out)
+        .unwrap();
+    assert!(
+        r.command(2, 1104, &json!({"cardIds":[24]}), &mut out)
+            .is_err()
+    );
+    assert_eq!(r.snapshot(0)["baofuSeats"], json!([]));
+
+    // 托管跟掉最后一张主牌，庄家和三位闲家看到同一条报副。
+    r.game.trustee[1] = 1;
+    r.auto_at = 1;
+    r.tick(&mut out).unwrap();
+    for seat in 0..4 {
+        let v = r.snapshot(seat);
+        assert_eq!(v["baofuSeats"], json!([1]));
+        assert_eq!(v["currentTrick"][1]["baofu"], true);
+    }
+    r.command(3, 1104, &json!({"cardIds":[88]}), &mut out)
+        .unwrap();
+    r.command(4, 1104, &json!({"cardIds":[66]}), &mut out)
+        .unwrap();
+    let bytes = crate::db::gzip(&r).unwrap();
+    let mut restored: Room =
+        serde_json::from_reader(flate2::read::GzDecoder::new(&bytes[..])).unwrap();
+    assert_eq!(restored.snapshot(0)["baofuSeats"], json!([1, 3]));
+    assert_eq!(
+        restored.snapshot(0)["history"][0]["plays"][3]["baofu"],
+        true
+    );
+    for (user, card) in [(1, 91), (2, 24), (3, 89), (4, 68)] {
+        restored
+            .command(user, 1104, &json!({"cardIds":[card]}), &mut out)
+            .unwrap();
+    }
+    let reports: Vec<_> = out
+        .messages
+        .iter()
+        .filter(|(uid, cmd, data)| *uid == 0 && *cmd == 2021 && data["baofu"] == true)
+        .map(|(_, _, data)| data["seat"].as_u64().unwrap())
+        .collect();
+    assert_eq!(reports, [1, 3, 2]);
+    assert_eq!(restored.snapshot(2)["baofuSeats"], json!([1, 3, 2]));
+    assert_eq!(Game::deal(0, 2, 1, 1, None).baofu_seats().count(), 0);
+}
+
+#[test]
+fn baofu_handles_pairs_mixed_follow_and_constant_trumps() {
+    let mut g = Game::deal(0, 1, 1, 42, None);
+    g.phase = Phase::Playing;
+    g.trump = Some("NONE".into());
+    g.dealer_seat = 0;
+    g.turn_seat = 0;
+    g.hands = [
+        vec![90, 91, 2],
+        vec![18, 19, 24],
+        vec![20, 26, 28],
+        vec![88, 89, 40],
+    ];
+    g.play(0, vec![90, 91]).unwrap();
+    g.play(1, vec![18, 19]).unwrap();
+    g.play(2, vec![20, 26]).unwrap();
+    g.play(3, vec![88, 89]).unwrap();
+    // 无主局的 2 和 7 都是常主，第三位闲家手中还有红桃 2。
+    assert_eq!(g.baofu_seats().collect::<Vec<_>>(), [1, 2]);
+}
+
+#[test]
+fn baofu_requires_dealer_leading_trump() {
+    for (dealer, lead, rest) in [(2, 90, 22), (1, 90, 22), (0, 22, 44)] {
+        let mut g = Game::deal(0, 1, 1, 10, None);
+        g.phase = Phase::Playing;
+        g.trump = Some("SPADE".into());
+        g.dealer_seat = dealer;
+        g.turn_seat = 0;
+        g.hands[0] = vec![lead, 2];
+        g.hands[1] = vec![20, rest];
+        g.play(0, vec![lead]).unwrap();
+        g.play(1, vec![20]).unwrap();
+        assert_eq!(g.baofu_seats().count(), 0);
+    }
+}
+
+#[test]
+fn baofu_is_announced_on_the_actual_follow_even_on_the_last_trick() {
+    let mut g = Game::deal(0, 1, 1, 10, None);
+    g.phase = Phase::Playing;
+    g.trump = Some("SPADE".into());
+    g.dealer_seat = 0;
+    g.turn_seat = 0;
+    g.hands = [vec![90], vec![20], vec![22], vec![44]];
+
+    g.play(0, vec![90]).unwrap();
+    assert_eq!(g.baofu_seats().count(), 0);
+    g.play(1, vec![20]).unwrap();
+    assert_eq!(g.baofu_seats().collect::<Vec<_>>(), [1]);
+    // 两位原本无主的闲家在各自第一次垫副时才公开。
+    g.play(2, vec![22]).unwrap();
+    assert_eq!(g.baofu_seats().collect::<Vec<_>>(), [1, 2]);
+    g.play(3, vec![44]).unwrap();
+    assert_eq!(g.baofu_seats().collect::<Vec<_>>(), [1, 2, 3]);
+}
+
+#[test]
 fn match_scores_and_next_dealer() {
     for (kind, rounds) in [("sandaha", 8), ("sandaha", 32), ("paohuzi", 16)] {
         let mut r = full_room(kind, rounds);

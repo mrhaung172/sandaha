@@ -48,6 +48,7 @@ def build_phrases():
     items["pat_discard"] = "垫牌！"
     items["pat_combo"] = "组合牌！"
     items["pat_diaozhu"] = "吊主！"
+    items["pat_baofu"] = "报副！"
     items["call_big"] = "大！"
     items["phz_chi"] = "吃！"
     items["phz_peng"] = "碰！"

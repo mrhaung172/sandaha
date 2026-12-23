@@ -135,6 +135,7 @@ function createGameStore() {
     myBuried: [] as number[],
     currentTrick: [] as TrickPlay[],
     bigCalls: [] as number[],
+    baofuSeats: [] as number[],
     // 牌和牌型提示一起保留到收牌动画结束或下一轮首出。
     tablePlays: [] as Array<{ seat: number; cardIds: number[]; label: string }>,
     awaitingNewTrick: false,
@@ -548,6 +549,7 @@ function createGameStore() {
     state.playPending = false
     state.rejectedThrow = []
     game.bigCalls = []
+    game.baofuSeats = []
     game.paohuzi = null
     trickToken++
     game.tablePlays = []
@@ -914,7 +916,11 @@ function createGameStore() {
           game.trickWinnerSeat = -1
           game.trickWinnerPoints = 0
         }
-        const play: TrickPlay = { seat: data.seat, cardIds: actual, kind: data.kind, pattern: data.pattern }
+        const play: TrickPlay = { seat: data.seat, cardIds: actual, kind: data.kind, pattern: data.pattern, baofu: data.baofu }
+        if (play.baofu) {
+          game.baofuSeats.push(play.seat)
+          pushLog(`${seatName(play.seat)} 报副`)
+        }
         const { label, clips } = cardAnnouncement(play, game.trump, isLead)
         game.currentTrick.push(play)
         game.tablePlays.push({ seat: play.seat, cardIds: actual, label })
@@ -1149,6 +1155,7 @@ function createGameStore() {
     game.myBuried = state.isDealer && game.phase === 'PLAYING' ? game.bottom : []
     game.currentTrick = data.currentTrick || []
     game.bigCalls = data.bigCalls ?? []
+    game.baofuSeats = data.baofuSeats ?? []
     game.tablePlays = restoreTablePlays(game.currentTrick, game.trump)
     game.awaitingNewTrick = false
     game.trickWinnerSeat = -1

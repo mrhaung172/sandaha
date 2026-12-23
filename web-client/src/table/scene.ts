@@ -32,7 +32,7 @@ function seat(art: Art, i: number, side: SeatSide, w: number, h: number, field: 
   const b = { x, y, w: width, h: height }
   if (!player) return b
   const nick = player.nickname.replace(/^AI·/, '')
-  const marker = game.dealerSeat === i
+  const marker = game.dealerSeat === i ? '庄' : game.baofuSeats.includes(i) ? '副' : ''
   const score = player.score ?? 0
   const flag = game.trustee[i] ? '托' : player.robot ? 'AI' : !player.online ? '离线' : ''
   const count = mine ? 0 : game.handCounts[i] || 0
@@ -44,8 +44,9 @@ function seat(art: Art, i: number, side: SeatSide, w: number, h: number, field: 
     rect(c, 5, 5, size, size, cx, '#1c493e', '#ae8a49')
     label(c, nick.slice(0, 1), cx, cx + 1, size * 0.47, '#f5de9b')
     if (marker) {
-      rect(c, w - 19, h - 17, 16, 15, 4, '#b62521', '#ffd77b')
-      label(c, '庄', w - 11, h - 9, 11, '#fff5cd')
+      const dealer = marker === '庄'
+      rect(c, w - 19, h - 17, 16, 15, 4, dealer ? '#b62521' : '#12635a', dealer ? '#ffd77b' : '#a4f3e2')
+      label(c, marker, w - 11, h - 9, 11, dealer ? '#fff5cd' : '#e4fff9')
     }
     const left = h + (compact ? 1 : 4)
     const right = w - (flag ? (compact ? 23 : 27) : 9)

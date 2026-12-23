@@ -87,6 +87,9 @@ impl Changes {
 
 fn play_view(p: &Play) -> Value {
     let mut v = json!({"seat":p.seat,"cardIds":p.card_ids,"kind":p.kind,"kindLabel":(["跟牌","毙","垫牌","垫牌"][p.kind])});
+    if p.baofu {
+        v["baofu"] = json!(true);
+    }
     if let Some(pat) = &p.pattern {
         let mut summary = json!(pat);
         summary.as_object_mut().unwrap().remove("levelsDesc");
@@ -276,6 +279,7 @@ impl Room {
         }
         add(
             json!({"bidScore":g.bid_score,"firstBidSeat":g.first_bid_seat,"currentLowest":g.current_lowest,"currentBidder":g.current_bidder,
+            "baofuSeats":g.baofu_seats().collect::<Vec<_>>(),
             "bidActions":g.bid_actions,"currentTrick":g.current_trick.iter().map(play_view).collect::<Vec<_>>(),"trickNo":g.trick_no,
             "xianTrickPoints":g.xian_trick_points,"zhuangTrickPoints":g.zhuang_trick_points,"firstPlayDone":g.first_play_done,"surrender":g.surrender,
             "history":g.history.iter().map(|h|json!({"trickNo":h.trick_no,"winnerSeat":h.winner_seat,"points":h.points,"plays":h.plays.iter().map(play_view).collect::<Vec<_>>()})).collect::<Vec<_>>()}),

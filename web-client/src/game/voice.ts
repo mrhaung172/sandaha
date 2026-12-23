@@ -11,10 +11,10 @@ export const paohuziVoices = new Map([
   ['胡', 'phz_hu']
 ])
 
-export type TrickPlay = Pick<CardPlayInfo, 'seat' | 'cardIds' | 'kind' | 'pattern'>
+export type TrickPlay = Pick<CardPlayInfo, 'seat' | 'cardIds' | 'kind' | 'pattern'> & { baofu?: boolean }
 
 /** 同一份出牌信息用于桌面、读屏和语音。重连时只恢复文字。 */
-export function cardAnnouncement({ cardIds, kind, pattern }: TrickPlay, trump: string | null, isLead: boolean) {
+export function cardAnnouncement({ cardIds, kind, pattern, baofu }: TrickPlay, trump: string | null, isLead: boolean) {
   const labels: string[] = []
   const clips: string[] = []
   const first = CARD_BY_ID[cardIds[0]]
@@ -44,6 +44,7 @@ export function cardAnnouncement({ cardIds, kind, pattern }: TrickPlay, trump: s
     add('组合牌', 'pat_combo')
   }
 
+  if (baofu) add('报副', 'pat_baofu')
   return { label: labels.join('·'), clips }
 }
 

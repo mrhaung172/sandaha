@@ -92,7 +92,7 @@ try {
     assert.equal(played.match(/钓主/g).length, 1)
     assert.equal(played.match(/对子/g).length, 3)
     if (!mobile) {
-      // 连续收到三手牌，验证四段真实录音都能解码并播完。
+      // 连续收到三手牌，验证报副等五段真实录音都能解码并播完。
       await p.evaluate(async () => {
         const { Sfx } = await import('/src/game/audio.ts')
         const ctx = new AudioContext()
@@ -103,15 +103,15 @@ try {
         ctx.createBufferSource = () => {
           const node = source()
           node.addEventListener('ended', () => {
-            if (++window.ended === 4) void ctx.close()
+            if (++window.ended === 5) void ctx.close()
           })
           return node
         }
         sound.speakSequence(['pat_diaozhu', 'pat_tractor'], true)
         sound.speak('p_5')
-        sound.speak('pat_discard')
+        sound.speakSequence(['pat_discard', 'pat_baofu'])
       })
-      await p.waitForFunction(() => window.ended === 4)
+      await p.waitForFunction(() => window.ended === 5)
     }
     const allowed = await cards.evaluateAll((list) => list.findIndex((c) => !c.disabled))
     const pt = await point(allowed, true)
@@ -122,6 +122,32 @@ try {
     await p.keyboard.press('Enter')
     await p.keyboard.press('Enter')
     assert.equal(await p.evaluate(() => sent.filter((c) => c.cmd === 1104).length), 1)
+
+    // 报副随出牌广播，换轮和重连保留座位标记，新局清除。快照不补播。
+    await p.route('**/api/v1/**', route => route.fulfill({ json: { passed: true } }))
+    const reports = await p.evaluate(async () => {
+      const { store } = await import('/src/stores/game.ts')
+      const { ws } = await import('/src/api/ws.ts')
+      const { sfx } = await import('/src/game/audio.ts')
+      const heard = []
+      sfx.speakSequence = keys => heard.push(...keys)
+      ws.onMessage = fn => { window.receive = (cmd, data) => fn(cmd, data, store.room.roomId) }
+      store.init()
+      const { game: g, room } = store
+      const snapshot = { ...room, phase: 'PLAYING', gameId: g.gameId, dealerSeat: 1, hand: g.hand,
+        handCounts: g.handCounts, trump: 'HEART', currentTrick: [g.currentTrick[0]], turnSeat: 2 }
+      receive(2040, snapshot)
+      receive(2021, { seat: 2, cardIds: [40, 41], kind: 0, pattern: { group: 0, pairs: 1 }, baofu: true })
+      if (!g.baofuSeats.includes(2) || g.tablePlays.at(-1).label !== '对子·报副') throw Error('未显示报副')
+      receive(2022, { trickNo: 7, winnerSeat: 1, trickPoints: 0, plays: g.currentTrick })
+      if (!g.baofuSeats.includes(2)) throw Error('换轮后丢失报副标记')
+      receive(2040, { ...snapshot, currentTrick: [], baofuSeats: [2] })
+      return heard
+    })
+    assert.deepEqual(reports, ['p_2', 'pat_baofu'])
+    assert.match(await p.locator('.sr-board').textContent(), /已报副/)
+    await p.evaluate(() => receive(2010, { gameId: 'next', roundNo: 4, firstBidSeat: 0, trustee: [0,0,0,0] }))
+    assert.doesNotMatch(await p.locator('.sr-board').textContent(), /已报副/)
 
     // 庄家出过牌时，在等另一位闲家出牌也可以喊大。
     await load('waiting')
@@ -184,7 +210,6 @@ try {
     assert.equal(await p.evaluate(() => sent.at(-1).data.choice), 0)
     if (!mobile) {
       // 在完整快照和增量之间切换，确认跳步会请求恢复，每个动作只报一次。
-      await p.route('**/api/v1/**', route => route.fulfill({ json: { passed: true } }))
       const clips = await p.evaluate(async () => {
         const { store } = await import('/src/stores/game.ts')
         const { ws } = await import('/src/api/ws.ts')
