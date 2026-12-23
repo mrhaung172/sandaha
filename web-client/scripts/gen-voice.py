@@ -49,6 +49,12 @@ def build_phrases():
     items["pat_combo"] = "组合牌！"
     items["pat_diaozhu"] = "吊主！"
     items["call_big"] = "大！"
+    items["phz_chi"] = "吃！"
+    items["phz_peng"] = "碰！"
+    items["phz_wei"] = "偎！"
+    items["phz_ti"] = "提！"
+    items["phz_pao"] = "跑！"
+    items["phz_hu"] = "胡了！"
     items["bid_pass"] = "不叫"
     for s in range(5, 85, 5):
         items[f"bid_{s}"] = f"{s}分"

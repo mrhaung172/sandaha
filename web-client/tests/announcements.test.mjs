@@ -1,7 +1,17 @@
 import assert from 'node:assert/strict'
 import { existsSync } from 'node:fs'
 import test from 'node:test'
-import { cardAnnouncement } from '../src/game/voice.ts'
+import { cardAnnouncement, paohuziVoices } from '../src/game/voice.ts'
+
+test('跑胡子六种动作都有录音，起提报提，摸牌、出牌和过不报', () => {
+  const actions = ['吃', '碰', '偎', '提', '跑', '胡']
+  const clips = actions.map(action => paohuziVoices.get(action))
+  assert.deepEqual(clips, ['phz_chi', 'phz_peng', 'phz_wei', 'phz_ti', 'phz_pao', 'phz_hu'])
+  for (const key of clips)
+    assert.ok(existsSync(new URL('../public/audio/voice/' + key + '.mp3', import.meta.url)), key)
+  assert.equal(paohuziVoices.get('起提'), 'phz_ti')
+  for (const action of ['摸牌', '出牌', '过', '']) assert.equal(paohuziVoices.has(action), false)
+})
 
 function cue(cardIds, pattern, lead = false, kind = 0, trump = 'HEART') {
   const result = cardAnnouncement({ seat: 1, cardIds, kind, pattern }, trump, lead)

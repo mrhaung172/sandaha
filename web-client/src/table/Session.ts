@@ -1,12 +1,12 @@
 import { makeAutoObservable, reaction } from 'mobx'
 import { store } from '../stores/game'
 import { sfx } from '../game/audio'
+import { paohuziVoices } from '../game/voice'
 import { screenState } from '../game/fullscreen'
 import { dealColumns, syncColumns, moveCard, type Position } from '../games/paohuzi/hand'
 import { hit, dropAt, pokerLayout, wordLayout, type Tile, type Drop } from './layout'
 
 const { game: g, room, ui } = store
-const notices = ['吃', '碰', '偎', '跑', '提', '起提', '胡']
 const layoutKey = 'sd_phz_hand'
 export function name(seat: number) {
   if (seat === room.yourSeat) return '你'
@@ -116,7 +116,7 @@ export class Session {
         const a = p.lastAction
         clearTimeout(timer)
         this.notice = null
-        if (notices.includes(a)) {
+        if (paohuziVoices.has(a)) {
           this.notice = { action: a, seat: p.lastSeat, step: p.step, cards: p.lastCards ?? [] }
           timer = setTimeout(() => {
             this.notice = null

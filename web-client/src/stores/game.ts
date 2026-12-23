@@ -5,7 +5,7 @@ import { playOptions } from '../games/sandaha/play'
 import type { PaohuziView } from '../games/paohuzi/types'
 import type { GameId } from '../games/registry'
 import { sfx } from '../game/audio'
-import { announceBid, cardAnnouncement, restoreTablePlays, type TrickPlay } from '../game/voice'
+import { announceBid, cardAnnouncement, paohuziVoices, restoreTablePlays, type TrickPlay } from '../game/voice'
 
 export type ViewName = 'lobby' | 'room' | 'table'
 
@@ -92,6 +92,7 @@ function createGameStore() {
   let resumeRoomId = ''
   let toastTimer: any = null
   let trickToken = 0
+  let paohuziStep = -1
 
   // ---------- 房间 ----------
   const room = observable({
@@ -279,7 +280,13 @@ function createGameStore() {
   function init() {
     if (wired) return
     wired = true
-    ws.onStatus((s) => { state.wsStatus = s })
+    ws.onStatus((s) => {
+      state.wsStatus = s
+      if (s === 'disconnected' && game.paohuzi) {
+        paohuziStep = -1
+        sfx.stopVoice()
+      }
+    })
     ws.onOpen(() => { state.wsStatus = 'open'; doLogin() })
     ws.onMessage(action('receive', handleMessage))
     checkGate()
@@ -548,6 +555,7 @@ function createGameStore() {
 
   function resetGameState() {
     sfx.stopVoice()
+    paohuziStep = -1
     state.playPending = false
     state.rejectedThrow = []
     game.bigCalls = []
@@ -715,6 +723,7 @@ function createGameStore() {
 
   function paohuziAction(choice: number) {
     if (!state.canPlay || !game.paohuzi || state.playPending || state.wsStatus !== 'open') return
+    sfx.unlock()
     state.playPending = true
     ws.send(1110, { gameId: game.gameId, step: game.paohuzi.step, choice })
   }
@@ -1109,8 +1118,15 @@ function createGameStore() {
       ui.snapshotTick++
       return
     }
+    // 跑胡子每次操作都发快照，胡牌也在最后一帧确认。重连首帧和重复快照不报牌。
+    const ph: PaohuziView | null = data.paohuzi ?? null
+    if (ph && data.gameId === game.gameId && ph.step === paohuziStep + 1) {
+      const clip = paohuziVoices.get(ph.lastAction)
+      if (clip) sfx.speak(clip)
+    }
+    paohuziStep = ph?.step ?? -1
     game.phase = data.phase || 'BIDDING'
-    game.paohuzi = data.paohuzi ?? null
+    game.paohuzi = ph
     game.gameId = data.gameId || ''
     game.dealerSeat = data.dealerSeat ?? -1
     game.bidScore = data.bidScore ?? 0

@@ -1,6 +1,16 @@
 import { CARD_BY_ID, cardGroup } from '../data/cards.ts'
 import { sfx, type CardPlayInfo } from './audio.ts'
 
+export const paohuziVoices = new Map([
+  ['吃', 'phz_chi'],
+  ['碰', 'phz_peng'],
+  ['偎', 'phz_wei'],
+  ['提', 'phz_ti'],
+  ['起提', 'phz_ti'],
+  ['跑', 'phz_pao'],
+  ['胡', 'phz_hu']
+])
+
 export type TrickPlay = Pick<CardPlayInfo, 'seat' | 'cardIds' | 'kind' | 'pattern'>
 
 /** 同一份出牌信息用于桌面、读屏和语音。重连时只恢复文字。 */

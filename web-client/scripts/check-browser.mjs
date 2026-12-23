@@ -182,6 +182,41 @@ try {
     assert.equal(await p.evaluate(() => document.documentElement.dataset.paohuzi), 'ebony')
     await p.getByText('吃', { exact: true }).click()
     assert.equal(await p.evaluate(() => sent.at(-1).data.choice), 0)
+    if (!mobile) {
+      // 跑胡子以快照推进。只有本局新落定的动作报一次，包括结算时的胡。
+      await p.route('**/api/v1/**', route => route.fulfill({ json: { passed: true } }))
+      const clips = await p.evaluate(async () => {
+        const { store } = await import('/src/stores/game.ts')
+        const { ws } = await import('/src/api/ws.ts')
+        const { sfx } = await import('/src/game/audio.ts')
+        const heard = []
+        sfx.speak = key => heard.push(key)
+        let receive
+        ws.onMessage = fn => { receive = (cmd, data) => fn(cmd, data, store.room.roomId) }
+        store.init()
+        const { game: g, room } = store
+        const snapshot = { ...room, phase: g.phase, gameId: g.gameId, turnSeat: 0, hand: g.hand, handCounts: g.handCounts }
+        const step = (step, lastAction, extra) => receive(2040, {
+          ...snapshot, paohuzi: { ...g.paohuzi, step, lastAction }, ...extra
+        })
+        step(12, '碰')
+        step(13, '吃')
+        step(13, '吃')
+        step(14, '过')
+        ws.onStatusCb('disconnected')
+        ws.onStatusCb('open')
+        step(15, '偎')
+        step(16, '碰')
+        step(17, '偎')
+        step(18, '提')
+        step(19, '跑')
+        const settlement = { grade: 'PAOHUZI_WIN', perSeatDelta: [3, -1, -1, -1] }
+        receive(2030, { settlement })
+        step(20, '胡', { phase: 'FINISHED', status: 'SETTLING', settlement })
+        return heard
+      })
+      assert.deepEqual(clips, ['phz_chi', 'phz_peng', 'phz_wei', 'phz_ti', 'phz_pao', 'phz_hu'])
+    }
     console.log(width, height, await p.locator('canvas').getAttribute('data-renderer'), 'OK')
     await p.close()
   }

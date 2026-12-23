@@ -174,7 +174,7 @@ const Table = observer(function Table() {
                 if (settings.sound) sfx.unlock()
               }}
             >
-              {s.words ? '音效' : '音效与报牌'}<span className="menu-val">{settings.sound ? '开' : '关'}</span>
+              音效与报牌<span className="menu-val">{settings.sound ? '开' : '关'}</span>
             </button>
             <Fullscreen menu close={() => setMenu(false)} />
             <button className="menu-item exit" onClick={() => store.pauseAndExit()}>
