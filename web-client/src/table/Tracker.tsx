@@ -15,22 +15,32 @@ export const Tracker = observer(function Tracker() {
   return (
     <aside className="tracker surface" id="card-tracker" aria-label="记牌器">
       <div className="tracker-grid">
-        <div className="ts-title">余牌 <em>不含手牌</em></div>
+        <div className="ts-title">余牌</div>
         <div className="tg-row tg-head">
           <span />
           {ranks.map((r) => (
-            <span key={r}>{rankLabel(r)}</span>
+            <span key={r} className={r === 13 || r === 10 || r === 5 ? 'is-score' : undefined}>
+              {rankLabel(r)}
+            </span>
           ))}
         </div>
         {trumps.slice(0, 4).map(([key, , symbol]) => {
+          const isTrumpRow = g.trump === key
           const css = ' suit-' + key.toLowerCase() + (['DIAMOND', 'HEART'].includes(key) ? ' red' : '')
           return (
-            <div className="tg-row" key={key}>
-              <span className={'tg-suit' + css}>{symbol}</span>
+            <div className={'tg-row' + (isTrumpRow ? ' is-trump' : '')} key={key}>
+              <span className={'tg-suit' + css} title={isTrumpRow ? '主花色' : undefined}>
+                {symbol}
+                {isTrumpRow && <i className="tg-trump-mark">主</i>}
+              </span>
               {ranks.map((r) => {
                 const count = left.filter((c) => c.suit === key && c.rank === r).length
+                const score = r === 13 || r === 10 || r === 5
                 return (
-                  <span key={r} className={'tg-cell num' + css + (count ? '' : ' zero')}>
+                  <span
+                    key={r}
+                    className={'tg-cell num' + css + (count ? '' : ' zero') + (score ? ' is-score' : '')}
+                  >
                     {count}
                   </span>
                 )
@@ -50,44 +60,49 @@ export const Tracker = observer(function Tracker() {
           })}
         </div>
       </div>
-      <div className="tracker-side">
-        {!!g.myBuried.length && (
-          <div className="tracker-buried">
-            <div className="ts-title">
-              底牌 <em>{sumPoints(g.myBuried)} 分</em>
-            </div>
-            <div className="ts-cards">
-              {g.myBuried.map((id) => (
-                <PreviewCard key={id} id={id} width={22} />
-              ))}
-            </div>
-          </div>
-        )}
-        <div className="ts-title">出牌记录</div>
-        <div className="tracker-history" role="region" aria-label="出牌记录" tabIndex={0}>
-          {!g.historyTricks.length && <div className="tracker-empty">暂无记录</div>}
-          {[...g.historyTricks].reverse().map((t) => (
-            <div className="th-trick" key={t.trickNo}>
-              <div className="th-head">
-                <span>第 {t.trickNo} 轮</span>
-                <em>
-                  {name(t.winnerSeat)} 赢 {t.points ? '+' + t.points : ''}
-                </em>
+      {(!!g.myBuried.length || !!g.historyTricks.length) && (
+        <div className="tracker-side">
+          {!!g.myBuried.length && (
+            <div className="tracker-buried">
+              <div className="ts-title">
+                底牌 <em>{sumPoints(g.myBuried)} 分</em>
               </div>
-              {t.plays.map((p) => (
-                <div className={'th-play' + (p.seat === t.winnerSeat ? ' win' : '')} key={p.seat}>
-                  <span className="th-seat">{name(p.seat)}</span>
-                  <div className="ts-cards">
-                    {p.cardIds.map((id) => (
-                      <PreviewCard key={id} id={id} width={20} />
+              <div className="ts-cards">
+                {g.myBuried.map((id) => (
+                  <PreviewCard key={id} id={id} width={22} />
+                ))}
+              </div>
+            </div>
+          )}
+          {!!g.historyTricks.length && (
+            <>
+              <div className="ts-title">出牌记录</div>
+              <div className="tracker-history" role="region" aria-label="出牌记录" tabIndex={0}>
+                {[...g.historyTricks].reverse().map((t) => (
+                  <div className="th-trick" key={t.trickNo}>
+                    <div className="th-head">
+                      <span>第 {t.trickNo} 轮</span>
+                      <em>
+                        {name(t.winnerSeat)} 赢 {t.points ? '+' + t.points : ''}
+                      </em>
+                    </div>
+                    {t.plays.map((p) => (
+                      <div className={'th-play' + (p.seat === t.winnerSeat ? ' win' : '')} key={p.seat}>
+                        <span className="th-seat">{name(p.seat)}</span>
+                        <div className="ts-cards">
+                          {p.cardIds.map((id) => (
+                            <PreviewCard key={id} id={id} width={20} />
+                          ))}
+                        </div>
+                      </div>
                     ))}
                   </div>
-                </div>
-              ))}
-            </div>
-          ))}
+                ))}
+              </div>
+            </>
+          )}
         </div>
-      </div>
+      )}
     </aside>
   )
 })

@@ -45,9 +45,18 @@ export const Auth = observer(function Auth() {
   }
   return (
     <div className="page auth-page">
+      <div className="huxiang-bg" aria-hidden />
       <div className="auth-wrap">
         <div className="auth-brand">
-          <h1 className="brand-mark">{PLATFORM.name}</h1>
+          <div className="brand-crest">
+            <span className="seal-mark">湘</span>
+            <h1 className="brand-mark">{PLATFORM.name}</h1>
+          </div>
+          <div className="brand-divider" aria-hidden>
+            <i />
+            <span />
+            <i />
+          </div>
           <p className="muted">{GAMES.map((g) => g.name).join(' · ')}</p>
         </div>
         <form className="auth-card surface" onSubmit={submit}>

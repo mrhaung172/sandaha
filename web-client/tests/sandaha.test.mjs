@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { playOptions } from '../src/games/sandaha/play.ts'
+import { playOptions, selectionPreview } from '../src/games/sandaha/play.ts'
 
 // 黑桃 55 66 88 99 与红桃 55 66。红桃为主时，黑桃 6、8 相邻。
 const spades = [0, 1, 2, 3, 4, 5, 6, 7]
@@ -103,4 +103,13 @@ test('无主时不同花色的 7 不能成对，同级两对也不能拼成连�
   assert.equal(follow([20, 21, 42, 43]).canSubmit, false)
   assert.equal(follow([20, 42, 18, 19]).canSubmit, false)
   assert.equal(follow([42, 43, 18, 19]).canSubmit, true)
+})
+
+test('已选牌型实时预览正确识别单张、对子、拖拉机、毙牌与含分', () => {
+  // ♥5(22,23) ♥6(24,25) -> 红桃主牌拖拉机，含10分
+  assert.equal(selectionPreview([22, 23, 24, 25], 'HEART', -1), '拖拉机(2连) · 10分')
+  assert.equal(selectionPreview([22, 23, 24, 25], 'HEART', 1), '毙·拖拉机(2连) · 10分')
+  assert.equal(selectionPreview([22, 23], 'HEART', 1), '毙对 · 10分')
+  assert.equal(selectionPreview([24], 'HEART', -1), '单张')
+  assert.equal(selectionPreview([22], 'HEART', 1), '毙牌 · 5分')
 })

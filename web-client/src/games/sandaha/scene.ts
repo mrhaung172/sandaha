@@ -1,7 +1,7 @@
 import { store } from '../../stores/game'
 import type { Stage } from '../../table/scene'
 
-export function drawSandaha({ art, width: w, height: h, side, seats, compact, animate }: Stage) {
+export function drawSandaha({ art, vfx, reduced, width: w, height: h, side, seats, compact, animate }: Stage) {
   const { game: g } = store
   for (const seat of g.bigCalls) {
     const b = seats[seat]
@@ -43,18 +43,47 @@ export function drawSandaha({ art, width: w, height: h, side, seats, compact, an
   const ch = cw * 1.38
   const step = count > 1 ? Math.min(cw * 0.77, (available - cw) / (count - 1)) : 0
   const len = cw + (count - 1) * step
+  const winSeatBox = g.awaitingNewTrick && g.trickWinnerSeat >= 0 ? seats[g.trickWinnerSeat] : null
   for (const { seat: i, cardIds: cards, label } of g.tablePlays) {
     const edge = side(i),
       b = seats[i]
     const x = edge === 'left' ? b.x + b.w + 10 : edge === 'right' ? b.x - 10 - len : (w - len) / 2
     const y = edge === 'top' ? pad : edge === 'bottom' ? h - ch - 3 : (h - ch) / 2
+    const tilt = edge === 'left' ? -0.07 : edge === 'right' ? 0.07 : edge === 'bottom' ? 0.04 : -0.04
+    const isFresh = store.ui.lastPlayed?.seat === i && !g.awaitingNewTrick
     for (const [j, id] of cards.entries()) {
       const target = { x: x + step * j, y, w: cw, h: ch }
-      const sprite = art.poker(id, target, g.awaitingNewTrick && g.trickWinnerSeat === i)
-      if (store.ui.lastPlayed?.seat === i)
-        animate(sprite, { x: b.x + b.w / 2, y: b.y + b.h / 2, w: cw * 0.65, h: ch * 0.65 }, target)
+      const sprite = art.poker(id, target, g.awaitingNewTrick && g.trickWinnerSeat === i, false, g.trump)
+      if (isFresh) {
+        animate(
+          sprite,
+          { x: b.x + b.w / 2 - cw * 0.3, y: b.y + b.h / 2 - ch * 0.3, w: cw * 0.65, h: ch * 0.65 },
+          target,
+          j * 22,
+          230,
+          undefined,
+          {
+            arc: compact ? 14 : 22,
+            tilt,
+            onLand:
+              !reduced && j === cards.length - 1
+                ? () => vfx.ripple(x + len / 2, y + ch / 2, 0xf2d479, compact ? 28 : 40, 360)
+                : undefined
+          }
+        )
+      } else if (winSeatBox) {
+        // 本轮胜负揭晓停顿 720ms 后，所有桌牌弧线收拢飞向赢家座位
+        const dest = {
+          x: winSeatBox.x + winSeatBox.w / 2 - cw * 0.28,
+          y: winSeatBox.y + winSeatBox.h / 2 - ch * 0.28,
+          w: cw * 0.56,
+          h: ch * 0.56
+        }
+        animate(sprite, target, dest, 720 + j * 18, 340, undefined, { arc: compact ? 14 : 24, fadeOut: true })
+      }
     }
-    if (label) {
+    // 仅在画面上绘制有战术信息量的牌型标牌，省略肉眼可见的纯“单张/对子”冗余胶囊（读屏仍完整保留）
+    if (label && label !== '对子' && label !== '单张') {
       const color = i === g.tablePlays[0].seat ? '#ffe18b' : '#a4f3e2'
       if (edge === 'top' && short) {
         const half = 8 + label.length * size / 2
@@ -64,7 +93,7 @@ export function drawSandaha({ art, width: w, height: h, side, seats, compact, an
         art.pill(x + len / 2, edge === 'bottom' ? y - offset : y + ch + offset, label, color, size)
       }
     }
-    if (g.awaitingNewTrick && g.trickWinnerSeat === i && i !== g.dealerSeat && g.trickWinnerPoints > 0)
+    if (reduced && g.awaitingNewTrick && g.trickWinnerSeat === i && i !== g.dealerSeat && g.trickWinnerPoints > 0)
       art.pill(x + len / 2, y + ch / 2, '+' + g.trickWinnerPoints + ' 分', '#84f5c4', compact ? 12 : 15)
   }
 }

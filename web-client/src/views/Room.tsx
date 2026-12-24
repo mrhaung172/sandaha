@@ -1,8 +1,8 @@
-import { useState, type CSSProperties } from 'react'
+import { useState } from 'react'
 import { observer } from 'mobx-react-lite'
 import { store } from '../stores/game'
-import { gameDef } from '../games/registry'
-import { Fullscreen, Modal, copyCode } from '../components/Controls'
+import { gameDef, seatSides } from '../games/registry'
+import { avatarStyle, Fullscreen, Modal, copyCode } from '../components/Controls'
 
 export const Room = observer(function Room() {
   const r = store.room
@@ -12,8 +12,9 @@ export const Room = observer(function Room() {
   const waiting = r.seats.filter((s) => !s.ready && !s.robot && s.seat !== r.ownerSeat)
   const lack = g.players - r.seats.length
   const ready = !lack && !absent.length && !waiting.length
+  const sides = seatSides(g.players)
   const status = lack
-    ? '还差 ' + lack + ' 人'
+    ? '差 ' + lack + ' 人开局'
     : absent.length
       ? '等待 ' + absent.map((s) => s.nickname).join('、') + ' 上线'
       : waiting.length
@@ -23,6 +24,7 @@ export const Room = observer(function Room() {
           : '等待房主开局'
   return (
     <div className="page room-page">
+      <div className="huxiang-bg" aria-hidden />
       <header className="page-top">
         <button className="btn-text" onClick={() => store.leaveRoom()}>
           ← 离开房间
@@ -39,29 +41,47 @@ export const Room = observer(function Room() {
         <Fullscreen />
       </header>
       <main className="room-main">
-        <section className="room-hero">
-          <span className="muted">房间号</span>
-          <button className="room-code" title="复制房间号" onClick={copyCode}>
-            <b className="num">{r.roomCode}</b>
-            <i>复制</i>
-          </button>
-        </section>
-        <section className="room-seats" style={{ '--n': g.players } as CSSProperties}>
+        <section className="room-table" aria-label="牌桌座位预览">
+          <div className="rt-felt">
+            <div className="rt-watermark" aria-hidden>
+              <span>湖湘</span>
+              <small>雅 集</small>
+            </div>
+            <div className="room-hero">
+              <span className="rh-label">房间号</span>
+              <button className="room-code" title="复制房间号" onClick={copyCode}>
+                <b className="num">{r.roomCode}</b>
+                <i>复制</i>
+              </button>
+            </div>
+          </div>
           {Array.from({ length: g.players }, (_, i) => {
+            const side = sides[(i - r.yourSeat + g.players) % g.players]
             const s = r.seats.find((a) => a.seat === i)
             if (!s)
               return (
-                <div key={i} className="room-seat surface empty">
+                <button
+                  type="button"
+                  key={i}
+                  className={'room-seat surface empty pos-' + side}
+                  title="复制房间号邀请好友"
+                  onClick={copyCode}
+                >
                   <span className="rs-plus">+</span>
-                  <span className="muted">等待加入</span>
-                </div>
+                  <span className="muted">邀友入座</span>
+                </button>
               )
             const me = i === r.yourSeat,
               owner = i === r.ownerSeat
             const ok = s.robot || s.ready || owner
             return (
-              <div key={i} className={'room-seat surface' + (me ? ' me' : '') + (ok ? ' ready' : '')}>
-                <span className="avatar-sm rs-avatar">{s.nickname[0]}</span>
+              <div
+                key={i}
+                className={'room-seat surface pos-' + side + (me ? ' me' : '') + (ok ? ' ready' : '')}
+              >
+                <span className="avatar-sm rs-avatar" style={avatarStyle(s.nickname)}>
+                  {s.nickname[0]}
+                </span>
                 <div className="rs-name">
                   <b>{s.nickname}</b>
                   {owner && <em className="tag tag-owner">房主</em>}

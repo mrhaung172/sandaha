@@ -1,4 +1,4 @@
-import { CARD_BY_ID, cardGroup, cardLevel } from '../../data/cards.ts'
+import { CARD_BY_ID, cardGroup, cardLevel, sumPoints } from '../../data/cards.ts'
 
 // 两副牌中同花色同点数的两张 id 连续，偶数 id 代表这一对。
 function pairsOf(ids: number[]) {
@@ -132,4 +132,37 @@ export function playOptions(
   const status = bestMatch > 0 ? '跟拖拉机' : pairCount ? (pairCount === 1 ? '跟一对' : `跟${pairCount}对`) : '跟牌'
   return { allowed: selected.length >= need ? selected : [...allowed], status, suggested, mandatory,
     canSubmit: selected.length === need && suggested.length === need }
+}
+
+/** 实时概括当前已选合法牌型，供操作条微徽章预览 */
+export function selectionPreview(selected: number[], trump: string | null, leadGroup: number): string {
+  const n = selected.length
+  if (!n) return ''
+  const pts = sumPoints(selected)
+  const ptsTag = pts > 0 ? ` · ${pts}分` : ''
+  const groups = new Set(selected.map((id) => cardGroup(id, trump)))
+  const singleDoor = groups.size === 1
+  const door = singleDoor ? [...groups][0] : -1
+  const isKill = leadGroup > 0 && door === 0
+  const pairs = pairsOf(selected)
+  let kind = ''
+  if (n === 1) {
+    kind = isKill ? '毙牌' : '单张'
+  } else if (singleDoor && pairs.length * 2 === n) {
+    if (pairs.length === 1) kind = isKill ? '毙对' : '对子'
+    else if (tractorLengths(pairs, trump)[0] === pairs.length) {
+      kind = `${isKill ? '毙·' : ''}拖拉机(${pairs.length}连)`
+    } else {
+      kind = isKill ? '毙牌' : `${pairs.length}对`
+    }
+  } else if (singleDoor && door === 0 && leadGroup < 0) {
+    kind = `甩主(${n}张)`
+  } else if (isKill) {
+    kind = `毙牌(${n}张)`
+  } else if (pts > 0) {
+    return `含 ${pts} 分`
+  } else {
+    return ''
+  }
+  return kind + ptsTag
 }

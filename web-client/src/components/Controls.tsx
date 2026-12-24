@@ -7,6 +7,28 @@ import { sfx } from '../game/audio'
 import { CARD_BY_ID, cardText } from '../data/cards'
 
 export const fmt = (v: number) => (v > 0 ? '+' + v : String(v))
+
+const DOM_AVATAR_GRADIENTS = [
+  'radial-gradient(circle at 35% 30%, #2d6a58, #0f2d25)',
+  'radial-gradient(circle at 35% 30%, #2a5a78, #0e2233)',
+  'radial-gradient(circle at 35% 30%, #7d2f33, #331115)',
+  'radial-gradient(circle at 35% 30%, #356648, #132a1c)',
+  'radial-gradient(circle at 35% 30%, #75532b, #2e1d0d)',
+  'radial-gradient(circle at 35% 30%, #3b4e6e, #162033)',
+  'radial-gradient(circle at 35% 30%, #6e3b2e, #2b130e)',
+  'radial-gradient(circle at 35% 30%, #3b424d, #14181e)'
+]
+
+/** 与牌桌 Pixi 头像一致的湖湘 8 色映射，统一大厅 / 房间 / 结算 / 积分榜视觉 */
+export function avatarStyle(nickname: string): CSSProperties {
+  const s = (nickname || '湘').replace(/^AI·/, '')
+  let h = 2166136261
+  for (let i = 0; i < s.length; i++) {
+    h ^= s.charCodeAt(i)
+    h = Math.imul(h, 16777619)
+  }
+  return { background: DOM_AVATAR_GRADIENTS[(h >>> 0) % DOM_AVATAR_GRADIENTS.length] }
+}
 export async function copyCode() {
   const code = store.room.roomCode
   try {
@@ -106,6 +128,57 @@ export function PreviewCard({ id, width = 40 }: { id: number; width?: number }) 
       </div>
       <div className="pc-corner br">{corner}</div>
     </div>
+  )
+}
+
+export function RulesModal({ gameId, close }: { gameId: string; close: () => void }) {
+  const isPhz = gameId === 'paohuzi'
+  return (
+    <Modal title={isPhz ? '跑胡子 · 规则速查' : '三打哈 · 规则速查'} close={close} style="rules-modal">
+      {isPhz ? (
+        <div className="rules-body">
+          <section className="rule-sec">
+            <h4>核心规则</h4>
+            <p>四人一桌，1–10 大小写字牌各 4 张（共 80 张），二七十 / 贰柒拾为红字，<strong>6 胡息起胡</strong>。</p>
+          </section>
+          <section className="rule-sec">
+            <h4>胡息速查表</h4>
+            <div className="rule-grid">
+              <span>小字碰 <b>1胡</b></span>
+              <span>大字碰 <b>3胡</b></span>
+              <span>小字偎/坎 <b>3胡</b></span>
+              <span>大字偎/坎 <b>6胡</b></span>
+              <span>小字跑 <b>6胡</b></span>
+              <span>大字跑 <b>9胡</b></span>
+              <span>小字提 <b>9胡</b></span>
+              <span>大字提 <b>12胡</b></span>
+              <span>小字一二三/二七十 <b>3胡</b></span>
+              <span>大字壹贰叁/贰柒拾 <b>6胡</b></span>
+            </div>
+          </section>
+          <section className="rule-sec">
+            <h4>快捷操作</h4>
+            <p>拖拽字牌可自由理牌分列；轮到出牌时支持<strong>上拖出牌</strong>或<strong>双击字牌快速出牌</strong>。</p>
+          </section>
+        </div>
+      ) : (
+        <div className="rules-body">
+          <section className="rule-sec">
+            <h4>主牌大小顺序</h4>
+            <p className="rule-order">大王 &gt; 小王 &gt; 主 7 &gt; 副 7 &gt; 主 2 &gt; 副 2 &gt; 主花色 A → 5</p>
+            <p>主牌左上角带有鎏金「<strong>主</strong>」标与顶边金线；无主时仅大小王、7、2 为常主。</p>
+          </section>
+          <section className="rule-sec">
+            <h4>分牌与胜负</h4>
+            <p>每副牌 <strong>5（5分）、10（10分）、K（10分）</strong>，两副共 200 分（牌面左下角有金色菱标）。闲家得分达到庄分即垮庄，末轮闲家赢牌可按牌型<strong>抠底翻倍</strong>。</p>
+          </section>
+          <section className="rule-sec">
+            <h4>快捷操作</h4>
+            <p>支持滑动连续选牌、<strong>上滑出牌</strong>、<strong>双击出单张</strong>；桌面端可用 <code>空格</code> 提示选牌、<code>Enter</code> 出牌、<code>Esc</code> 清空。</p>
+          </section>
+        </div>
+      )}
+    </Modal>
   )
 }
 

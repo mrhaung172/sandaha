@@ -4,7 +4,41 @@ import { store, type RoomSummary } from '../stores/game'
 import { api } from '../api/wire'
 import { GAMES, PLATFORM, gameDef, type GameId } from '../games/registry'
 import { sfx } from '../game/audio'
-import { Appearance, Fullscreen, Modal, fmt } from '../components/Controls'
+import { Appearance, avatarStyle, Fullscreen, Modal, RulesModal, fmt } from '../components/Controls'
+
+function GameArt({ id }: { id: GameId }) {
+  if (id === 'sandaha') {
+    return (
+      <svg className="gt-art" viewBox="0 0 88 64" aria-hidden>
+        <g transform="translate(48,36) rotate(-14)">
+          <rect x="-15" y="-22" width="30" height="42" rx="4" fill="#f7eed7" fillOpacity="0.16" stroke="#d4af37" strokeOpacity="0.4" />
+        </g>
+        <g transform="translate(60,34) rotate(8)">
+          <rect x="-15" y="-22" width="30" height="42" rx="4" fill="#fffaf0" fillOpacity="0.22" stroke="#f0d37c" strokeOpacity="0.55" />
+          <text x="0" y="6" textAnchor="middle" fontSize="16" fill="#e55252" fillOpacity="0.72">♥</text>
+        </g>
+      </svg>
+    )
+  }
+  if (id === 'paohuzi') {
+    return (
+      <svg className="gt-art" viewBox="0 0 88 64" aria-hidden>
+        <g transform="translate(50,36) rotate(-10)">
+          <rect x="-10" y="-22" width="20" height="44" rx="3" fill="#f5e9cc" fillOpacity="0.16" stroke="#d4af37" strokeOpacity="0.38" />
+        </g>
+        <g transform="translate(64,34) rotate(6)">
+          <rect x="-10" y="-22" width="20" height="44" rx="3" fill="#fff9eb" fillOpacity="0.24" stroke="#f0d37c" strokeOpacity="0.55" />
+          <text x="0" y="6" textAnchor="middle" fontSize="14" fontFamily="STKaiti,KaiTi,serif" fill="#e04646" fillOpacity="0.78">拾</text>
+        </g>
+      </svg>
+    )
+  }
+  return (
+    <svg className="gt-art" viewBox="0 0 88 64" aria-hidden>
+      <circle cx="62" cy="36" r="22" fill="none" stroke="#d4af37" strokeOpacity="0.18" strokeDasharray="3 3" />
+    </svg>
+  )
+}
 
 interface RoomScoreRecord {
   gameId: string
@@ -184,7 +218,7 @@ export const Lobby = observer(function Lobby() {
   const [rooms, setRooms] = useState<RoomSummary[]>([])
   const [busy, setBusy] = useState(false)
   const [loading, setLoading] = useState(true)
-  const [panel, setPanel] = useState<'records' | 'theme' | null>(null)
+  const [panel, setPanel] = useState<'records' | 'theme' | 'rules' | null>(null)
   const [deleting, setDeleting] = useState('')
   const [pending, setPending] = useState<(() => void) | null>(null)
   const paused = store.pausedRoom
@@ -247,11 +281,25 @@ export const Lobby = observer(function Lobby() {
   }
   return (
     <div className="page lobby">
-      <header className="page-top">
-        <span className="brand-mark brand-lg">{PLATFORM.name}</span>
-        <div className="user-box">
-          <span className="avatar-sm">{store.nickname[0]}</span>
-          <b className="user-name">{store.nickname}</b>
+      <div className="huxiang-bg" aria-hidden />
+      <header className="page-top lobby-top">
+        <div className="lt-brand">
+          <div className="brand-crest">
+            <span className="seal-mark">湘</span>
+            <span className="brand-mark brand-lg">{PLATFORM.name}</span>
+          </div>
+          <div className="lt-user">
+            <span className="avatar-sm" style={avatarStyle(store.nickname)}>
+              {store.nickname[0]}
+            </span>
+            <b className="user-name">{store.nickname}</b>
+            <Fullscreen />
+          </div>
+        </div>
+        <div className="user-box lt-nav">
+          <button className="btn-text" onClick={() => setPanel('rules')}>
+            规则
+          </button>
           <button className="btn-text" onClick={() => setPanel('theme')}>
             外观
           </button>
@@ -261,7 +309,6 @@ export const Lobby = observer(function Lobby() {
           <button className="btn-text" onClick={() => store.logout()}>
             退出
           </button>
-          <Fullscreen />
         </div>
       </header>
       <main className="lobby-main">
@@ -297,6 +344,7 @@ export const Lobby = observer(function Lobby() {
                 }
               }}
             >
+              <GameArt id={g.id} />
               <span className="gt-glyph">{g.glyph}</span>
               <span className="gt-text">
                 <b>{g.name}</b>
@@ -307,7 +355,7 @@ export const Lobby = observer(function Lobby() {
         </nav>
         <div className="lobby-grid">
           <section className="surface lobby-start">
-            <h2 className="sec-title">开始游戏</h2>
+            <h2 className="sec-title">开设牌局</h2>
             <div className="ls-row">
               <Options
                 label="底注"
@@ -330,7 +378,7 @@ export const Lobby = observer(function Lobby() {
             </div>
             <div className="ls-actions">
               <button className="btn-gold btn-lg ls-quick" disabled={busy} onClick={() => enter(quick)}>
-                快速开始<small>匹配空位或开新桌</small>
+                快速开始
               </button>
               <button className="btn-ghost btn-lg" disabled={busy} onClick={() => enter(() => create())}>
                 创建房间
@@ -387,8 +435,13 @@ export const Lobby = observer(function Lobby() {
                       <span>底注 {r.baseStake}</span>
                       <span>{r.totalRounds} 局</span>
                       {r.gameType === 'paohuzi' && <span>{r.redBlack ? '带红黑' : '不带红黑'}</span>}
-                      <span>
-                        {r.total}/{selected.players} 人
+                      <span className="ri-seats" aria-label={r.total + '/' + selected.players + ' 人'}>
+                        {Array.from({ length: selected.players }, (_, idx) => (
+                          <i key={idx} className={idx < r.total ? 'on' : ''} />
+                        ))}
+                        <em>
+                          {r.total}/{selected.players}
+                        </em>
                       </span>
                     </div>
                   </div>
@@ -413,6 +466,7 @@ export const Lobby = observer(function Lobby() {
       <footer className="page-foot">{PLATFORM.footer}</footer>
       {panel === 'theme' && <Appearance close={() => setPanel(null)} />}
       {panel === 'records' && <Records close={() => setPanel(null)} />}
+      {panel === 'rules' && <RulesModal gameId={selected.id} close={() => setPanel(null)} />}
       {deleting && (
         <Modal title={'删除房间 ' + deleting + '？'} close={() => setDeleting('')}>
           <p className="modal-desc">房间将解散，所有玩家返回大厅。</p>

@@ -1,3 +1,4 @@
+import { cardGroup } from '../data/cards.ts'
 import type { Position } from '../games/paohuzi/hand.ts'
 export interface Box {
   x: number
@@ -21,7 +22,8 @@ export function pokerLayout(
   height: number,
   ids: number[],
   selected: number[],
-  allowed?: number[]
+  allowed?: number[],
+  trump?: string | null
 ): HandLayout {
   const tiles: Tile[] = []
   const short = height <= 470
@@ -43,23 +45,47 @@ export function pokerLayout(
   const dx = Math.floor(Math.min(w * 0.78, (avail - w) / Math.max(1, perRow - 1)))
   const rowCount = Math.ceil(ids.length / perRow)
   const lift = short && multi ? 7 : short || multi ? 12 : 18
-  for (const [i, id] of ids.entries()) {
-    const row = Math.floor(i / perRow),
-      col = i % perRow
-    const n = Math.min(perRow, ids.length - row * perRow)
-    const x = Math.max(reserve, (width - w - (n - 1) * dx) / 2) + col * dx
-    const chosen = selected.includes(id)
-    tiles.push({
-      x,
-      y: height - 9 - h - (rowCount - row - 1) * (h + 7) - (chosen ? lift : 0),
-      w,
-      h,
-      row,
-      col,
-      face: id,
-      selected: chosen,
-      disabled: !!allowed && !allowed.includes(id)
-    })
+
+  // 按主牌与各花色之间插入雅致微缝，在不压缩点选区、不溢出的前提下提升读牌效率。
+  const idealGap = trump ? Math.min(12, Math.max(6, Math.round(w * 0.14))) : 0
+
+  for (let row = 0; row < rowCount; row++) {
+    const start = row * perRow
+    const slice = ids.slice(start, start + perRow)
+    const n = slice.length
+    const breaks: number[] = []
+    if (idealGap > 0) {
+      for (let col = 1; col < n; col++) {
+        if (cardGroup(slice[col], trump!) !== cardGroup(slice[col - 1], trump!)) {
+          breaks.push(col)
+        }
+      }
+    }
+    const baseSpan = w + (n - 1) * dx
+    const gap = breaks.length
+      ? Math.min(idealGap, Math.max(0, Math.floor((avail - baseSpan) / breaks.length)))
+      : 0
+    const rowSpan = baseSpan + breaks.length * gap
+    const rowX = Math.max(reserve, (width - rowSpan) / 2)
+    let extra = 0
+    for (let col = 0; col < n; col++) {
+      if (col > 0 && gap > 0 && cardGroup(slice[col], trump!) !== cardGroup(slice[col - 1], trump!)) {
+        extra += gap
+      }
+      const id = slice[col]
+      const chosen = selected.includes(id)
+      tiles.push({
+        x: rowX + col * dx + extra,
+        y: height - 9 - h - (rowCount - row - 1) * (h + 7) - (chosen ? lift : 0),
+        w,
+        h,
+        row,
+        col,
+        face: id,
+        selected: chosen,
+        disabled: !!allowed && !allowed.includes(id)
+      })
+    }
   }
   return { tiles, height: 9 + rowCount * (h + 7) + lift }
 }

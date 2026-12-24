@@ -1,7 +1,8 @@
 import { useEffect, useState, type ReactNode } from 'react'
 import { observer } from 'mobx-react-lite'
 import { store } from '../stores/game'
-import { CARD_BY_ID } from '../data/cards'
+import { CARD_BY_ID, cardGroup, cardLevel, sumPoints } from '../data/cards'
+import { selectionPreview } from '../games/sandaha/play'
 import { useSeconds } from './useSeconds'
 import { sfx } from '../game/audio'
 import { faceText } from '../games/paohuzi/hand'
@@ -20,25 +21,86 @@ const { game: g, room, ui } = store
 
 function Bid({ max, forced }: { max: number; forced: boolean }) {
   const [bid, setBid] = useState(max)
+  // 快捷减分档位不与最高叫分重复展示，视线收束到「不叫」与主按钮「叫 X」
+  const presets = [max - 5, max - 10, max - 15].filter((v) => v >= 5)
   return (
     <>
       <button className="btn-ghost" disabled={forced} onClick={() => store.bid(0)}>
         不叫
       </button>
-      <div className="stepper">
-        <button disabled={bid <= 5} aria-label="减 5 分" onClick={() => setBid(bid - 5)}>
+      {presets.length > 0 && (
+        <div className="bid-presets" role="group" aria-label="快捷叫分">
+          {presets.map((v) => (
+            <button
+              key={v}
+              type="button"
+              className={'bid-chip num' + (bid === v ? ' active' : '')}
+              aria-pressed={bid === v}
+              onClick={() => {
+                setBid(v)
+                sfx.play('click')
+              }}
+            >
+              {v}
+            </button>
+          ))}
+        </div>
+      )}
+      <div className="bid-combo">
+        <button
+          type="button"
+          className="bid-step"
+          disabled={bid <= 5}
+          aria-label="减 5 分"
+          onClick={() => {
+            setBid(bid - 5)
+            sfx.play('click')
+          }}
+        >
           −
         </button>
-        <b className="num">{bid}</b>
-        <button disabled={bid >= max} aria-label="加 5 分" onClick={() => setBid(bid + 5)}>
+        <button className="btn-gold bid-confirm" onClick={() => store.bid(bid)}>
+          叫 <span className="num">{bid}</span>
+        </button>
+        <button
+          type="button"
+          className="bid-step"
+          disabled={bid >= max}
+          aria-label="加 5 分"
+          onClick={() => {
+            setBid(bid + 5)
+            sfx.play('click')
+          }}
+        >
           +
         </button>
       </div>
-      <button className="btn-gold" onClick={() => store.bid(bid)}>
-        叫 {bid}
-      </button>
     </>
   )
+}
+
+function smartFillBury() {
+  const picked = new Set(ui.burySelected)
+  if (picked.size >= 8) return
+  const trump = g.trump
+  const counts = new Map<number, number>()
+  for (const id of g.hand) counts.set(id >> 1, (counts.get(id >> 1) ?? 0) + 1)
+  const candidates = g.hand
+    .filter((id) => !picked.has(id))
+    .sort((a, b) => {
+      const ca = CARD_BY_ID[a]
+      const cb = CARD_BY_ID[b]
+      const score = (id: number, c: typeof ca) => {
+        const isTrump = cardGroup(id, trump) === 0 ? 10000 : 0
+        const isPair = (counts.get(id >> 1) ?? 0) >= 2 ? 1200 : 0
+        const pts = c.points * 35
+        return isTrump + isPair + pts + cardLevel(id, trump)
+      }
+      return score(a, ca) - score(b, cb)
+    })
+  const need = 8 - picked.size
+  ui.burySelected = [...ui.burySelected, ...candidates.slice(0, need)]
+  sfx.play('select')
 }
 
 export const Actions = observer(function Actions({ session: s }: { session: Session }) {
@@ -50,6 +112,8 @@ export const Actions = observer(function Actions({ session: s }: { session: Sess
   const called = g.bigCalls.includes(room.yourSeat)
   const ph = g.paohuzi
   const eats = ph?.choices.flatMap((move, index) => (move.action === '吃' ? [{ ...move, index }] : [])) ?? []
+  const showEatPopover = !!ph && eatStep === ph.step && eats.length > 1
+
   useEffect(() => {
     if (mine && !trustee && seconds > 0 && seconds <= 5) sfx.play('tick')
   }, [mine, trustee, seconds])
@@ -65,7 +129,8 @@ export const Actions = observer(function Actions({ session: s }: { session: Sess
       )
         return
       if (e.key === 'Escape') {
-        if (s.words) {
+        if (showEatPopover) setEatStep(-1)
+        else if (s.words) {
           if (!store.playPending) s.selected = null
         } else if (store.canBury) ui.burySelected = []
         else if (store.canPlay) store.clearSelection()
@@ -80,11 +145,14 @@ export const Actions = observer(function Actions({ session: s }: { session: Sess
     }
     window.addEventListener('keydown', key)
     return () => window.removeEventListener('keydown', key)
-  }, [s])
+  }, [s, showEatPopover])
+
   if (s.actor < 0) return null
+  if (!mine && !store.canCallBig) return null
   let title = ''
+  let badge = ''
   let controls: ReactNode = null
-  if (!mine) title = '等待 ' + name(s.actor)
+  if (!mine) title = ''
   else if (trustee) {
     title = '托管中'
     controls = (
@@ -93,31 +161,52 @@ export const Actions = observer(function Actions({ session: s }: { session: Sess
       </button>
     )
   } else if (ph) {
+    const others = ph.choices
+      .map((move, i) => ({ move, i }))
+      .filter(({ move }) => move.action !== '出牌' && move.action !== '吃')
+    const passBtn = others.find(({ move }) => move.action === '过')
+    const activeBtns = others.filter(({ move }) => move.action !== '过')
     controls = (
       <>
+        {passBtn && (
+          <button
+            className="btn-ghost"
+            disabled={store.playPending}
+            onClick={() => {
+              setEatStep(-1)
+              store.paohuziAction(passBtn.i)
+            }}
+          >
+            过
+          </button>
+        )}
         {eats.length > 0 && (
           <button
-            className="btn-gold"
+            className={'btn-gold' + (showEatPopover ? ' is-open' : '')}
             disabled={store.playPending}
-            onClick={() => (eats.length === 1 ? store.paohuziAction(eats[0].index) : setEatStep(ph.step))}
+            aria-expanded={eats.length > 1 ? showEatPopover : undefined}
+            onClick={() =>
+              eats.length === 1
+                ? store.paohuziAction(eats[0].index)
+                : setEatStep(showEatPopover ? -1 : ph.step)
+            }
           >
             吃
           </button>
         )}
-        {ph.choices.map(
-          (move, i) =>
-            move.action !== '出牌' &&
-            move.action !== '吃' && (
-              <button
-                key={i}
-                className={move.action === '过' ? 'btn-ghost' : 'btn-gold'}
-                disabled={store.playPending}
-                onClick={() => store.paohuziAction(i)}
-              >
-                {move.action}
-              </button>
-            )
-        )}
+        {activeBtns.map(({ move, i }) => (
+          <button
+            key={i}
+            className={move.action === '胡' ? 'btn-hu' : 'btn-gold'}
+            disabled={store.playPending}
+            onClick={() => {
+              setEatStep(-1)
+              store.paohuziAction(i)
+            }}
+          >
+            {move.action}
+          </button>
+        ))}
         {s.discards.length > 0 && (
           <button
             className="btn-gold ph-play"
@@ -135,39 +224,69 @@ export const Actions = observer(function Actions({ session: s }: { session: Sess
     controls = <Bid key={max} max={max} forced={g.forcedBid} />
   } else if (store.isMyDeclareTurn) {
     title = '定主'
-    controls = trumps.map(([key, label, symbol]) => (
-      <button
-        key={key}
-        className={'trump-btn' + (['HEART', 'DIAMOND'].includes(key) ? ' red' : '')}
-        onClick={() => store.declareTrump(key)}
-      >
-        <b className={'suit-' + key.toLowerCase()}>{symbol}</b>
-        <span>
-          {label}
-          <em className="num">
-            {
-              g.hand.filter((id) => {
-                const c = CARD_BY_ID[id]
-                return key === 'NONE' ? c.isConstantTrump : c.suit === key && !c.isConstantTrump
-              }).length
-            }
-          </em>
-        </span>
-      </button>
-    ))
-  } else if (store.canBury) {
-    title = '扣底'
-    controls = (
-      <>
+    const suitCounts = trumps.map(([key]) => {
+      const cards = g.hand.filter((id) => {
+        const c = CARD_BY_ID[id]
+        return key === 'NONE' ? c.isConstantTrump : c.suit === key && !c.isConstantTrump
+      })
+      return { key, count: cards.length, pts: sumPoints(cards) }
+    })
+    const bestSuit = suitCounts
+      .filter((x) => x.key !== 'NONE')
+      .sort((a, b) => b.count - a.count || b.pts - a.pts)[0]
+    const recommended = bestSuit && bestSuit.count >= 4 ? bestSuit.key : null
+    controls = trumps.map(([key, label, symbol], idx) => {
+      const count = suitCounts[idx].count
+      const isRec = key === recommended
+      return (
         <button
-          className="btn-ghost"
-          disabled={!ui.burySelected.length}
+          key={key}
+          className={
+            'trump-btn' + (['HEART', 'DIAMOND'].includes(key) ? ' red' : '') + (isRec ? ' recommended' : '')
+          }
+          onPointerEnter={() => s.setPreviewSuit(key)}
+          onPointerLeave={() => s.setPreviewSuit(null)}
+          onFocus={() => s.setPreviewSuit(key)}
+          onBlur={() => s.setPreviewSuit(null)}
           onClick={() => {
-            ui.burySelected = []
+            s.setPreviewSuit(null)
+            store.declareTrump(key)
           }}
         >
-          清空
+          {isRec && <i className="rec-tag">荐</i>}
+          <b className={'suit-' + key.toLowerCase()}>{symbol}</b>
+          <span>
+            {label}
+            <em className="num">{count}</em>
+          </span>
         </button>
+      )
+    })
+  } else if (store.canBury) {
+    title = '扣底'
+    const buryPts = sumPoints(ui.burySelected)
+    if (ui.burySelected.length > 0) badge = `含 ${buryPts} 分`
+    controls = (
+      <>
+        {ui.burySelected.length > 0 && (
+          <button
+            className="btn-ghost"
+            onClick={() => {
+              ui.burySelected = []
+            }}
+          >
+            清空
+          </button>
+        )}
+        {ui.burySelected.length < 8 && (
+          <button
+            className="btn-ghost"
+            title="自动补选低分副牌散张"
+            onClick={smartFillBury}
+          >
+            选低牌
+          </button>
+        )}
         <button
           className="btn-gold"
           disabled={ui.burySelected.length !== 8}
@@ -179,15 +298,20 @@ export const Actions = observer(function Actions({ session: s }: { session: Sess
     )
   } else if (store.canPlay) {
     title = store.play.status
+    if (ui.selected.length > 0 && store.canSubmit) {
+      const preview = selectionPreview(ui.selected, g.trump, g.leadGroup)
+      // 省略无新增信息的“单张”或与状态栏“跟一对”重复的“对子”
+      if (preview && preview !== '单张' && !(preview === '对子' && title === '跟一对')) {
+        badge = preview
+      }
+    }
     controls = (
       <>
-        <button
-          className="btn-ghost"
-          disabled={ui.selected.length <= store.play.mandatory.length}
-          onClick={() => store.clearSelection()}
-        >
-          清空
-        </button>
+        {ui.selected.length > store.play.mandatory.length && (
+          <button className="btn-ghost" onClick={() => store.clearSelection()}>
+            清空
+          </button>
+        )}
         <button className="btn-gold play-btn" disabled={!store.canSubmit} onClick={() => store.playSelected()}>
           出牌{g.mustPlayCount ? ' ' + ui.selected.length + '/' + g.mustPlayCount : ''}
         </button>
@@ -209,16 +333,52 @@ export const Actions = observer(function Actions({ session: s }: { session: Sess
     )
   }
   return (
-    <>
-      <div className={'action-bar' + (mine ? ' mine' : '')}>
-        <div className="ab-status">
-          {mine && !trustee && (
-            <span className={'ab-timer num' + (seconds === 0 ? ' expired' : seconds <= 5 ? ' urgent' : '')}>
-              {seconds ? seconds + 's' : '请操作'}
-            </span>
-          )}
-          {title && <span className="ab-text" role="status">{title}</span>}
+    <div className="action-wrap">
+      {showEatPopover && (
+        <div className="ph-eat-popover surface" role="dialog" aria-label="选择吃法">
+          <div className="pep-head">
+            <span>选择吃法</span>
+            <button type="button" className="btn-text" onClick={() => setEatStep(-1)}>
+              取消
+            </button>
+          </div>
+          <div className="ph-eat-list">
+            {eats.map((m) => (
+              <button
+                className="btn-ghost ph-eat"
+                key={m.index}
+                onClick={() => {
+                  setEatStep(-1)
+                  store.paohuziAction(m.index)
+                }}
+              >
+                {m.cards.map((f, i) => (
+                  <span key={i} className="ph-eat-item">
+                    {i % 3 === 0 && <small className="eat-tag">{i ? '比' : '吃'}</small>}
+                    <Mini face={f} />
+                  </span>
+                ))}
+              </button>
+            ))}
+          </div>
         </div>
+      )}
+      <div className={'action-bar' + (mine ? ' mine' : '')}>
+        {(mine || title || badge) && (
+          <div className="ab-status">
+            {mine && !trustee && (
+              <span className={'ab-timer num' + (seconds === 0 ? ' expired' : seconds <= 5 ? ' urgent' : '')}>
+                {seconds ? seconds + 's' : '请操作'}
+              </span>
+            )}
+            {title && (
+              <span className="ab-text" role="status">
+                {title}
+              </span>
+            )}
+            {badge && <span className="ab-badge">{badge}</span>}
+          </div>
+        )}
         {(controls || store.canCallBig) && (
           <div className="ab-buttons">
             {controls}
@@ -259,29 +419,6 @@ export const Actions = observer(function Actions({ session: s }: { session: Sess
           </div>
         </Modal>
       )}
-      {ph && eatStep === ph.step && eats.length > 1 && (
-        <Modal title="选择吃法" close={() => setEatStep(-1)} style="ph-panel">
-          <div className="ph-eat-list">
-            {eats.map((m) => (
-              <button
-                className="btn-ghost ph-eat"
-                key={m.index}
-                onClick={() => {
-                  setEatStep(-1)
-                  store.paohuziAction(m.index)
-                }}
-              >
-                {m.cards.map((f, i) => (
-                  <span key={i}>
-                    {i % 3 === 0 && <small className="eat-tag">{i ? '比' : '吃'}</small>}
-                    <Mini face={f} />
-                  </span>
-                ))}
-              </button>
-            ))}
-          </div>
-        </Modal>
-      )}
-    </>
+    </div>
   )
 })

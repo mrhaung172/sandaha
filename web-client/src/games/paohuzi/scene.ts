@@ -1,11 +1,12 @@
 import { store } from '../../stores/game'
+import { settings } from '../../game/settings'
 import type { Stage } from '../../table/scene'
 import { label, rect } from '../../table/art'
 import { name, type Session } from '../../table/Session'
 import type { Box } from '../../table/layout'
 
 export function drawPaohuzi(
-  { art, width: w, height: h, side, seats, compact, animate }: Stage,
+  { art, vfx, reduced, width: w, height: h, side, seats, compact, animate }: Stage,
   notice: Session['notice']
 ) {
   const p = store.game.paohuzi
@@ -25,11 +26,67 @@ export function drawPaohuzi(
     w: deckWidth,
     h: deckHeight
   }
-  art.sprite('stock' + p.remaining, center, (c, w, h) => {
-    for (let i = 3; i >= 0; i--)
-      rect(c, 1 + i, h * 0.03 + 3 - i, w - 6, h * 0.94 - 3, 2, '#0c2c25', i % 2 ? '#e7d7b1' : '#c99d41')
-    label(c, String(p.remaining), w / 2 - 1, h / 2, Math.max(12, w * 0.48), '#ffe19a', undefined, w - 9)
-  })
+  art.sprite(
+    'stock-v2-' + settings.paohuziTheme + '-' + p.remaining,
+    center,
+    (c, w, h) => {
+      const css = getComputedStyle(document.documentElement)
+      const backColor = css.getPropertyValue('--ph-back').trim() || '#08231c'
+      const rimColor = css.getPropertyValue('--ph-back-border').trim() || '#cfa54b'
+      const layers = Math.max(1, Math.min(6, Math.ceil(p.remaining / 4)))
+      const r = Math.max(3, w * 0.1)
+      const pw = w - 6
+      const ph = h * 0.92 - layers
+      // 底层牌墩阴影
+      c.save()
+      c.shadowColor = 'rgba(0, 0, 0, 0.55)'
+      c.shadowBlur = 10
+      c.shadowOffsetY = 4
+      rect(c, 3, h - ph - 1, pw, ph, r, '#c8b48b')
+      c.restore()
+
+      // 逐层宣纸侧边厚感
+      for (let i = layers - 1; i >= 1; i--) {
+        const y = h - ph - 1 - i * 1.3
+        rect(c, 3, y, pw, ph, r, i % 2 ? '#e5d4ae' : '#c9b283', '#755e3644', 0.6)
+      }
+
+      // 顶牌漆面牌背（随字牌主题自适应） + 回纹菱格
+      const topY = h - ph - 1 - layers * 1.3
+      rect(c, 3, topY, pw, ph, r, backColor, rimColor, 1.2)
+
+      c.save()
+      c.beginPath()
+      c.roundRect(4.5, topY + 1.5, pw - 3, ph - 3, Math.max(2, r - 1))
+      c.clip()
+      c.strokeStyle = 'rgba(235, 202, 120, 0.22)'
+      c.lineWidth = 0.75
+      for (let i = -ph; i < pw + ph; i += 6) {
+        c.beginPath()
+        c.moveTo(3 + i, topY)
+        c.lineTo(3 + i + ph, topY + ph)
+        c.moveTo(3 + i, topY)
+        c.lineTo(3 + i - ph, topY + ph)
+        c.stroke()
+      }
+      c.restore()
+
+      // 中央鎏金余牌圆徽
+      const cx = 3 + pw / 2
+      const cy = topY + ph / 2
+      const cr = Math.min(pw * 0.36, ph * 0.25, 16)
+      c.beginPath()
+      c.arc(cx, cy, cr, 0, Math.PI * 2)
+      c.fillStyle = 'rgba(6, 20, 18, 0.88)'
+      c.fill()
+      c.strokeStyle = '#e5c166'
+      c.lineWidth = 1.1
+      c.stroke()
+      label(c, String(p.remaining), cx, cy + 0.5, Math.max(10, cr * 1.1), '#fae3a2', '"DIN Alternate","Microsoft YaHei",sans-serif', cr * 1.8)
+    },
+    art.resolution,
+    6
+  )
   let destination: Box | undefined
   for (let i = 0; i < 4; i++) {
     const s = side(i),
@@ -98,9 +155,21 @@ export function drawPaohuzi(
     const origin = p.drawn ? center : { x: from.x + from.w / 2, y: from.y + from.h / 2, w: tile * 0.6, h: tile }
     // 询问下一位时，桌上仍是同一张牌。
     const passed = p.lastAction === '过'
-    if (!passed) animate(card, origin, pos)
+    const tilt = direction === 'left' ? -0.06 : direction === 'right' ? 0.06 : 0.03
+    if (!passed) {
+      animate(card, origin, pos, 0, 240, undefined, {
+        arc: compact ? 14 : 20,
+        tilt,
+        onLand: !reduced
+          ? () => vfx.ripple(pos.x + pos.w / 2, pos.y + pos.h / 2, p.drawn ? 0xf5d77e : 0x8de8d4, compact ? 26 : 38, 360)
+          : undefined
+      })
+    }
     // 落定后切回原尺寸的角牌，避免将长牌字形压扁。
-    if (destination) animate(card, pos, destination, passed ? 0 : 790, 250, art.tile(face, destination))
+    if (destination)
+      animate(card, pos, destination, passed ? 0 : 790, 260, art.tile(face, destination), {
+        arc: compact ? 10 : 16
+      })
     if (!destination) {
       const x = pos.x + tile / 2 + dir[0] * (tile / 2 + 6)
       const y = pos.y + pos.h / 2 + dir[1] * (pos.h / 2 + 5)

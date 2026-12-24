@@ -109,9 +109,11 @@
 :root[data-poker="fourcolor"] .pcard.suit-club { color: var(--c-suit-club); border-color: rgba(19, 122, 75, 0.36); }
 :root[data-poker="fourcolor"] .pcard.suit-diamond { color: var(--c-suit-diamond); border-color: rgba(29, 94, 196, 0.36); }
 :root[data-poker="fourcolor"] .pcard.suit-heart { border-color: rgba(207, 32, 44, 0.32); }
-/* 同步四色到定主、HUD、记牌器 */
+/* 同步四色到定主、HUD、记牌器（暗底记牌器自动提亮为翡翠绿与晴空蓝，保证高对比可读） */
 :root[data-poker="fourcolor"] .suit-club:not(.zero) { color: var(--c-suit-club) !important; }
 :root[data-poker="fourcolor"] .suit-diamond:not(.zero) { color: var(--c-suit-diamond) !important; }
+:root[data-poker="fourcolor"] .tracker .suit-club:not(.zero) { color: #5ed89d !important; }
+:root[data-poker="fourcolor"] .tracker .suit-diamond:not(.zero) { color: #7cb4ff !important; }
 
 /* --- 扑克风格：暗金夜览 (obsidian) --- */
 :root[data-poker="obsidian"] .pcard:not(.pback) {

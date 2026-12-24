@@ -81,6 +81,8 @@ export class Sfx {
   private voicePending: Array<{ clips: Promise<(AudioBuffer | null)[]>; baofu: boolean }> = []
   private voiceGain: GainNode | null = null
   private silent = false
+  private selectChain = 0
+  private lastSelectAt = 0
 
   constructor(injectedCtx: BaseAudioContext | null = null) {
     if (injectedCtx) {
@@ -601,17 +603,53 @@ export class Sfx {
     src.start(ctx.currentTime + delay)
   }
 
+  /** 极轻手机微触感反馈（仅触屏且允许振动时生效，8–14ms 极度克制） */
+  haptic(ms = 8) {
+    if (this.silent) return
+    try {
+      if (typeof navigator !== 'undefined' && typeof navigator.vibrate === 'function') {
+        navigator.vibrate(ms)
+      }
+    } catch {
+      /* ignore */
+    }
+  }
+
   play(name: string) {
     this.unlock()
     switch (name) {
       case 'click':
-        this.tone(640, 0.05, 'triangle', 0.05)
+        this.noise(0.022, 0.028, 0, 2200)
+        this.tone(540, 0.036, 'triangle', 0.032, 0, 620)
         break
-      case 'select':
-        this.tone(760, 0.07, 'triangle', 0.06, 0, 980)
+      case 'select': {
+        // 连续滑选呈现五声音阶微升 + 纸张轻擦声，单点清脆干练
+        const now = performance.now()
+        this.selectChain = now - this.lastSelectAt < 340 ? Math.min(7, this.selectChain + 1) : 0
+        this.lastSelectAt = now
+        const scale = [523.25, 587.33, 659.25, 783.99, 880, 1046.5, 1174.66, 1318.51]
+        const base = scale[this.selectChain]
+        this.noise(0.028, 0.042, 0, 2100 + this.selectChain * 120)
+        this.tone(base, 0.055, 'sine', 0.038, 0, base * 1.12)
+        this.haptic(6)
         break
+      }
       case 'deselect':
-        this.tone(560, 0.06, 'triangle', 0.045, 0, 420)
+        this.selectChain = 0
+        this.noise(0.024, 0.032, 0, 1350)
+        this.tone(420, 0.05, 'sine', 0.03, 0, 320)
+        break
+      case 'snap':
+        // 上滑越过出牌阈值时的清脆卡榫提示
+        this.noise(0.024, 0.04, 0, 2600)
+        this.tone(920, 0.045, 'triangle', 0.035, 0, 1180)
+        this.haptic(10)
+        break
+      case 'nudge':
+        // 误点不可出牌时的极轻木扣闷响，克制不打扰
+        this.noise(0.03, 0.028, 0, 620)
+        this.tone(185, 0.055, 'sine', 0.032, 0, 145)
+        this.haptic(8)
         break
       case 'deal':
         for (let i = 0; i < 5; i++) this.noise(0.04, 0.035, i * 0.055, 1800 + i * 200)

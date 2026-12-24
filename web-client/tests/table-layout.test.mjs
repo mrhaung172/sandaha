@@ -45,6 +45,20 @@ test('重叠扑克取最上面的牌，跟牌选择范围与规则一致', () =>
   )
   assert.equal(hit(tiles, 0, 0), undefined)
 })
+test('传入主花色时在主副与不同花色间留出微缝，且不越界也不破坏命中', () => {
+  // 主牌(♥8=26, ♥6=24) 与 副牌(♠A=16, ♠K=14, ♣A=60)
+  const ids = [26, 24, 16, 14, 60]
+  const { tiles } = pokerLayout(1280, 800, ids, [], undefined, 'HEART')
+  const sameGap = tiles[1].x - tiles[0].x
+  const suitGap1 = tiles[2].x - tiles[1].x
+  const suitGap2 = tiles[4].x - tiles[3].x
+  assert.ok(suitGap1 > sameGap, '主牌与副牌之间应有分组微缝')
+  assert.ok(suitGap2 > sameGap, '不同副牌花色之间应有分组微缝')
+  for (const t of tiles) {
+    assert.ok(t.x >= seatSpace(1280) && t.x + t.w <= 1280)
+    assert.equal(hit(tiles, t.x + 6, t.y + t.h / 2)?.face, t.face)
+  }
+})
 test('字牌按列命中相同字的不同副本，支持满列交换与拖出新列', () => {
   const { tiles } = wordLayout(828, 346, [[5], [4, 5, 6], [1, 1, 1, 1]], { col: 1, row: 1 }, [5])
   for (const tile of tiles) assert.equal(hit(tiles, tile.x + 3, tile.y + 10), tile)

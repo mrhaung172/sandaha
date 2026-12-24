@@ -60,6 +60,7 @@ export const Board = observer(function Board({ session: s }: { session: Session 
       <canvas
         ref={ref}
         className="game-board"
+        style={{ cursor: s.cursor }}
         aria-label={s.words ? '跑胡子牌桌' : '三打哈牌桌'}
         tabIndex={-1}
         onPointerDown={(e) => {
@@ -72,13 +73,17 @@ export const Board = observer(function Board({ session: s }: { session: Session 
           }
         }}
         onPointerMove={(e) => {
-          if (!s.down) return
           const { x, y } = point(e)
-          s.move(e.pointerId, x, y)
+          if (s.down) s.move(e.pointerId, x, y)
+          else if (e.pointerType === 'mouse') s.hover(x, y)
         }}
+        onPointerLeave={s.clearHover}
         onPointerUp={(e) => s.release(e.pointerId)}
         onPointerCancel={s.cancel}
         onLostPointerCapture={s.cancel}
+        onContextMenu={(e) => {
+          if (s.rightClick()) e.preventDefault()
+        }}
       />
       {loading && (
         <div role="status" className="board-loading">
